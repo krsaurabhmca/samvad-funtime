@@ -1,0 +1,167 @@
+package api
+
+import (
+	"context"
+	"database/sql"
+	_ "embed"
+	"net/http"
+	"time"
+
+	"funtime/backend/internal/auth"
+	"funtime/backend/internal/chat"
+	"funtime/backend/internal/config"
+	"funtime/backend/internal/httpx"
+	"funtime/backend/internal/preview"
+	"funtime/backend/internal/storage"
+	"funtime/backend/internal/ws"
+
+	"github.com/go-chi/chi/v5"
+	"github.com/go-chi/chi/v5/middleware"
+	"github.com/go-chi/cors"
+)
+
+//go:embed openapi.json
+var openAPISpec []byte
+
+const docsHTML = `<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <title>Funtime API Docs</title>
+  <link rel="stylesheet" href="https://unpkg.com/swagger-ui-dist@5/swagger-ui.css" />
+</head>
+<body>
+  <div id="swagger-ui"></div>
+  <script src="https://unpkg.com/swagger-ui-dist@5/swagger-ui-bundle.js"></script>
+  <script>
+    window.ui = SwaggerUIBundle({ url: '/openapi.json', dom_id: '#swagger-ui' });
+  </script>
+</body>
+</html>`
+
+// Dependencies bundles handlers needed to mount the HTTP router.
+type Dependencies struct {
+	DB          *sql.DB
+	Cfg         config.Config
+	AuthSvc     *auth.Service
+	AuthH       *auth.Handlers
+	ChatH       *chat.Handlers
+	StorageH    *storage.Handlers
+	PreviewH    *preview.Handler
+	WSHub       *ws.Hub
+}
+
+// NewRouter builds the chi HTTP router with CORS, health checks, docs, and /v1 API routes.
+func NewRouter(d Dependencies) http.Handler {
+	r := chi.NewRouter()
+	r.Use(middleware.RequestID)
+	r.Use(middleware.RealIP)
+	r.Use(middleware.Logger)
+	r.Use(middleware.Recoverer)
+
+	r.Use(cors.Handler(cors.Options{
+		AllowedOrigins:   d.Cfg.CORSAllowedOrigins,
+		AllowedMethods:   []string{"GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"},
+		AllowedHeaders:   []string{"Accept", "Authorization", "Content-Type", "X-API-Key"},
+		ExposedHeaders:   []string{"Content-Disposition"},
+		AllowCredentials: true,
+		MaxAge:           300,
+	}))
+
+	r.Get("/", func(w http.ResponseWriter, r *http.Request) {
+		httpx.WriteJSON(w, http.StatusOK, map[string]any{
+			"service": "funtime-api",
+			"status":  "running",
+			"docs":    "/docs",
+			"health":  "/health",
+			"openapi": "/openapi.json",
+			"web_ui":  "http://localhost:5173",
+		})
+	})
+
+	r.Get("/health", func(w http.ResponseWriter, r *http.Request) {
+		ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
+		defer cancel()
+		dbOK := d.DB.PingContext(ctx) == nil
+		status := http.StatusOK
+		if !dbOK {
+			status = http.StatusServiceUnavailable
+		}
+		httpx.WriteJSON(w, status, map[string]any{
+			"status":   map[bool]string{true: "ok", false: "degraded"}[dbOK],
+			"database": dbOK,
+		})
+	})
+
+	r.Get("/openapi.json", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		_, _ = w.Write(openAPISpec)
+	})
+
+	r.Get("/docs", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		_, _ = w.Write([]byte(docsHTML))
+	})
+
+	r.Route("/v1", func(r chi.Router) {
+		// Public auth endpoints
+		r.Post("/auth/register", d.AuthH.Register)
+		r.Post("/auth/login", d.AuthH.Login)
+
+		// WebSocket endpoint handles auth via ?token= or Authorization / X-API-Key
+		r.Get("/ws", d.WSHub.HandleWS)
+
+		// Protected REST endpoints (JWT or X-API-Key)
+		r.Group(func(r chi.Router) {
+			r.Use(d.AuthSvc.Middleware)
+
+			r.Get("/me", d.AuthH.Me)
+			r.Patch("/me", d.AuthH.UpdateProfile)
+			r.Put("/me", d.AuthH.UpdateProfile)
+			r.Post("/me/avatar", d.StorageH.UploadAvatar)
+			r.Post("/me/password", d.AuthH.ChangePassword)
+			r.Get("/users", d.AuthH.SearchUsers)
+
+			// Developer API Keys & Webhooks
+			r.Get("/api-keys", d.AuthH.ListAPIKeys)
+			r.Post("/api-keys", d.AuthH.CreateAPIKey)
+			r.Delete("/api-keys/{id}", d.AuthH.RevokeAPIKey)
+
+			r.Get("/webhooks", d.AuthH.ListWebhooks)
+			r.Post("/webhooks", d.AuthH.CreateWebhook)
+			r.Delete("/webhooks/{id}", d.AuthH.DeleteWebhook)
+
+			// 1-to-1 & Group Conversations
+			r.Get("/conversations", d.ChatH.ListConversations)
+			r.Post("/conversations/direct", d.ChatH.CreateOrGetDirect)
+			r.Post("/conversations/group", d.ChatH.CreateGroup)
+			r.Get("/conversations/{id}", d.ChatH.GetConversation)
+			r.Post("/conversations/{id}/members", d.ChatH.AddGroupMember)
+			r.Delete("/conversations/{id}/members/{userId}", d.ChatH.RemoveGroupMember)
+
+			// Messages & Read Receipts
+			r.Get("/conversations/{id}/messages", d.ChatH.ListMessages)
+			r.Post("/conversations/{id}/messages", d.ChatH.SendMessage)
+			r.Delete("/conversations/{id}/messages", d.ChatH.DeleteBulkMessages)
+			r.Post("/conversations/{id}/messages/delete", d.ChatH.DeleteBulkMessages)
+			r.Get("/conversations/{id}/search", d.ChatH.SearchMessages)
+			r.Post("/conversations/{id}/read", d.ChatH.MarkRead)
+
+			// Single & Bulk Message Actions + Developer Integration Endpoint
+			r.Post("/messages", d.ChatH.SendAPIMessage)
+			r.Post("/messages/forward", d.ChatH.ForwardMessages)
+			r.Patch("/messages/{id}", d.ChatH.EditMessage)
+			r.Delete("/messages/{id}", d.ChatH.DeleteSingleMessage)
+
+			// Documents & Files Vault
+			r.Post("/documents", d.StorageH.UploadDocument)
+			r.Get("/documents/{id}", d.StorageH.DownloadDocument)
+			r.Get("/conversations/{id}/documents", d.StorageH.ListConversationDocuments)
+
+			// Link Preview
+			r.Get("/link-preview", d.PreviewH.GetPreview)
+		})
+	})
+
+	return r
+}

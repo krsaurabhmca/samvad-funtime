@@ -1,0 +1,97 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "Funtime Chat & Document Sharing API",
+    "version": "1.0.0",
+    "description": "Fast 1-to-1 and Group Chat, Document Sharing, WebSockets, API Keys, and Webhooks."
+  },
+  "servers": [{ "url": "http://localhost:8080" }],
+  "components": {
+    "securitySchemes": {
+      "BearerAuth": { "type": "http", "scheme": "bearer", "bearerFormat": "JWT" },
+      "ApiKeyAuth": { "type": "apiKey", "in": "header", "name": "X-API-Key" }
+    }
+  },
+  "security": [{ "BearerAuth": [] }, { "ApiKeyAuth": [] }],
+  "paths": {
+    "/health": {
+      "get": { "summary": "Health check", "security": [], "responses": { "200": { "description": "OK" } } }
+    },
+    "/v1/auth/register": {
+      "post": { "summary": "Register user", "security": [], "responses": { "201": { "description": "Created" } } }
+    },
+    "/v1/auth/login": {
+      "post": { "summary": "Login with username or email", "security": [], "responses": { "200": { "description": "OK" } } }
+    },
+    "/v1/me": {
+      "get": { "summary": "Get current user", "responses": { "200": { "description": "OK" } } },
+      "patch": { "summary": "Update current user display_name or avatar_url", "responses": { "200": { "description": "OK" } } },
+      "put": { "summary": "Update current user display_name or avatar_url", "responses": { "200": { "description": "OK" } } }
+    },
+    "/v1/me/avatar": {
+      "post": { "summary": "Upload profile photo (multipart field 'file')", "responses": { "200": { "description": "OK" } } }
+    },
+    "/v1/me/password": {
+      "post": { "summary": "Change current user password", "responses": { "200": { "description": "OK" } } }
+    },
+    "/v1/users": {
+      "get": { "summary": "Search users (?q=...)", "responses": { "200": { "description": "OK" } } }
+    },
+    "/v1/api-keys": {
+      "get": { "summary": "List API keys", "responses": { "200": { "description": "OK" } } },
+      "post": { "summary": "Create API key", "responses": { "201": { "description": "Created" } } }
+    },
+    "/v1/webhooks": {
+      "get": { "summary": "List webhooks", "responses": { "200": { "description": "OK" } } },
+      "post": { "summary": "Create webhook", "responses": { "201": { "description": "Created" } } }
+    },
+    "/v1/conversations": {
+      "get": { "summary": "List 1-to-1 and group conversations", "responses": { "200": { "description": "OK" } } }
+    },
+    "/v1/conversations/direct": {
+      "post": { "summary": "Create or get a 1-to-1 conversation", "responses": { "200": { "description": "OK" } } }
+    },
+    "/v1/conversations/group": {
+      "post": { "summary": "Create a group conversation", "responses": { "201": { "description": "Created" } } }
+    },
+    "/v1/conversations/{id}/messages": {
+      "get": { "summary": "List messages (cursor pagination via before_id & limit)", "responses": { "200": { "description": "OK" } } },
+      "post": { "summary": "Send message to conversation", "responses": { "201": { "description": "Created" } } },
+      "delete": { "summary": "Bulk delete messages in conversation", "responses": { "200": { "description": "OK" } } }
+    },
+    "/v1/conversations/{id}/messages/delete": {
+      "post": { "summary": "Bulk delete messages in conversation", "responses": { "200": { "description": "OK" } } }
+    },
+    "/v1/conversations/{id}/search": {
+      "get": { "summary": "Search messages and shared document names (?q=...)", "responses": { "200": { "description": "OK" } } }
+    },
+    "/v1/conversations/{id}/documents": {
+      "get": { "summary": "List documents/images shared in conversation (?kind=document|image)", "responses": { "200": { "description": "OK" } } }
+    },
+    "/v1/conversations/{id}/read": {
+      "post": { "summary": "Mark messages read up to message_id", "responses": { "200": { "description": "OK" } } }
+    },
+    "/v1/messages": {
+      "post": { "summary": "Integration API: send message by conversation_id, recipient_user_id, or recipient_username", "responses": { "201": { "description": "Created" } } }
+    },
+    "/v1/messages/forward": {
+      "post": { "summary": "Forward single or multiple messages to target conversations", "responses": { "201": { "description": "Created" } } }
+    },
+    "/v1/messages/{id}": {
+      "patch": { "summary": "Edit message body", "responses": { "200": { "description": "OK" } } },
+      "delete": { "summary": "Delete single message", "responses": { "200": { "description": "OK" } } }
+    },
+    "/v1/documents": {
+      "post": { "summary": "Upload document (multipart field 'file'; optional conversation_id to send immediately)", "responses": { "201": { "description": "Created" } } }
+    },
+    "/v1/documents/{id}": {
+      "get": { "summary": "Stream or download document (?download=1)", "responses": { "200": { "description": "File stream" } } }
+    },
+    "/v1/link-preview": {
+      "get": { "summary": "Fetch Open Graph metadata preview for a public http(s) URL (?url=...)", "responses": { "200": { "description": "OK" } } }
+    },
+    "/v1/ws": {
+      "get": { "summary": "WebSocket endpoint (?token=<jwt or api_key>)", "responses": { "101": { "description": "Switching Protocols" } } }
+    }
+  }
+}

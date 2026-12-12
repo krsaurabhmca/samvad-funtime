@@ -1,0 +1,21 @@
+# Dependencies & builds
+node_modules/
+dist/
+build/
+.expo/
+*.exe
+*.log
+
+# Environment & secrets
+.env
+backend/.env
+*.local
+
+# Uploaded local storage files
+backend/storage_data/
+
+# OS / IDE
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
