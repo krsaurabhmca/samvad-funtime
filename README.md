@@ -6,10 +6,10 @@ WhatsApp-style **1-to-1 Chat**, **Group Chats** (admin controls, group icons, ad
 
 ## Project Structure
 
-- `backend/` — Go REST API, WebSocket hub, MySQL migrations (`001`–`005`), SHA-256 deduplicated document storage, status/broadcast services, and developer API/webhooks
+- `backend/` — Go REST API, WebSocket hub, MySQL migrations (`001`–`005`), SHA-256 deduplicated document storage, status/broadcast services, live FCM HTTP v1 push dispatcher (`internal/push`), and developer API/webhooks
 - `packages/shared/` — Shared TypeScript types, `FuntimeClient`, `FuntimeSocket`, and formatting helpers
 - `apps/web/` — React + Vite + Tailwind CSS WhatsApp-style Web App
-- `apps/android/` — Native Kotlin + Jetpack Compose Android App (**Samvad**, `com.offerplant.app`)
+- `apps/android/` — Native Kotlin + Jetpack Compose Android App (**Samvad**, `com.offerplant.app`) with full-screen Auth, Chats, Status, Group/Broadcast creation, Profile & Settings, and FCM push support
 
 ---
 
@@ -37,8 +37,9 @@ STORAGE_DIR=./storage_data
 MAX_UPLOAD_MB=50
 
 CORS_ALLOWED_ORIGINS=https://chat.offerplant.com,http://localhost:5173,http://localhost:3000,http://localhost:8081
+FCM_CREDENTIALS_FILE=./firebase-service-account.json
 ```
-*(In local dev, `backend/.env` has `APP_ENV=development` and `DB_AUTO_CREATE=true`. Embedded migrations `backend/internal/db/migrations/001`–`005` run automatically at startup.)*
+*(In local dev, `backend/.env` has `APP_ENV=development` and `DB_AUTO_CREATE=true`. Embedded migrations `backend/internal/db/migrations/001`–`005` run automatically at startup. `config.Load()` automatically falls back to `.env` and `firebase-service-account.json` next to the `funtime-server` executable.)*
 
 ### 3. Web Frontend Production Env (`apps/web/.env.production.local`)
 ```env
@@ -48,7 +49,7 @@ VITE_API_URL=https://api.offerplant.com
 ### 4. Android Play Store & Signing Keystore (`apps/android/gradle.properties`)
 - **App Name:** `Samvad`
 - **Package / Application ID:** `com.offerplant.app`
-- **Version:** `versionCode = 7`, `versionName = "1.5.1"`
+- **Version:** `versionCode = 8`, `versionName = "1.5.2"`
 - **SDK Levels:** `minSdk = 24`, `compileSdk = 36`, `targetSdk = 36`
 - **Keystore File:** `samvad.keystore` (copied in both repo root and `apps/android/app/samvad.keystore`)
 - **Keystore Alias:** `samvad`
@@ -62,7 +63,9 @@ VITE_API_URL=https://api.offerplant.com
 - **Project Number:** `1069368878742`
 - **Mobile SDK App ID:** `1:1069368878742:android:8daa2fc5f58c97453944b7`
 - **Package Name:** `com.offerplant.app`
+- **Service Account Email (Backend FCM HTTP v1):** `firebase-adminsdk-fbsvc@samvad-f9b49.iam.gserviceaccount.com`
 - Located at repo root (`google-services.json`) and `apps/android/app/google-services.json`.
+- Backend Firebase Admin JSON (`backend/firebase-service-account.json`) is **git-ignored** for security; upload it directly alongside `funtime-server` on the VPS.
 
 ---
 
@@ -79,6 +82,7 @@ go build -o funtime-server ./cmd/server
 ```
 On aaPanel server (`/www/wwwroot/funtime-api`):
 ```bash
+chmod 600 ./firebase-service-account.json
 chmod +x ./funtime-server
 ```
 

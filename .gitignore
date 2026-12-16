@@ -11,6 +11,7 @@ apps/android/local.properties
 
 # Uploaded local storage files
 backend/storage_data/
+firebase-service-account.json
 
 # OS / IDE
 .DS_Store

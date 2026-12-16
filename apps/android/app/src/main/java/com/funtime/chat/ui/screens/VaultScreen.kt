@@ -16,7 +16,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.systemBarsPadding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -65,6 +65,7 @@ import com.funtime.chat.ui.components.ImageLightboxDialog
 import com.funtime.chat.ui.components.NetworkImage
 import com.funtime.chat.ui.components.PdfPreviewDialog
 import com.funtime.chat.ui.theme.LocalFuntimeColors
+import com.funtime.chat.ui.theme.bottomImeAndNavPadding
 
 @Composable
 fun VaultScreen(
@@ -134,8 +135,9 @@ fun VaultScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
+            .statusBarsPadding()
+            .bottomImeAndNavPadding()
             .background(c.surface)
-            .systemBarsPadding()
     ) {
         // Header
         Row(

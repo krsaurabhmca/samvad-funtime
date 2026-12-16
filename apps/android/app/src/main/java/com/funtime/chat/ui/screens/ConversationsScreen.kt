@@ -19,7 +19,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.systemBarsPadding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -92,6 +92,7 @@ import com.funtime.chat.model.peerMember
 import com.funtime.chat.ui.components.AvatarView
 import com.funtime.chat.ui.components.ReceiptTickIcon
 import com.funtime.chat.ui.theme.LocalFuntimeColors
+import com.funtime.chat.ui.theme.bottomImeAndNavPadding
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
@@ -138,7 +139,8 @@ fun ConversationsScreen(
         containerColor = c.surface,
         modifier = Modifier
             .fillMaxSize()
-            .systemBarsPadding(),
+            .statusBarsPadding()
+            .bottomImeAndNavPadding(),
         floatingActionButton = {
             FloatingActionButton(
                 onClick = { modalMode = "direct" },
@@ -291,27 +293,17 @@ fun ConversationsScreen(
                             fontSize = 21.sp,
                             fontWeight = FontWeight.Bold
                         )
-                        val (dotColor, statusText) = when (socketStatus) {
-                            SocketStatus.CONNECTED -> Color(0xFF4ADE80) to "Live"
-                            SocketStatus.CONNECTING -> Color(0xFFFBBF24) to "Syncing"
-                            SocketStatus.DISCONNECTED -> Color(0xFFF87171) to "Offline"
+                        val dotColor = when (socketStatus) {
+                            SocketStatus.CONNECTED -> Color(0xFF4ADE80)
+                            SocketStatus.CONNECTING -> Color(0xFFFBBF24)
+                            SocketStatus.DISCONNECTED -> Color(0xFFF87171)
                         }
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        Box(
                             modifier = Modifier
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(Color.White.copy(alpha = 0.14f))
-                                .padding(horizontal = 7.dp, vertical = 2.dp)
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(6.dp)
-                                    .clip(CircleShape)
-                                    .background(dotColor)
-                            )
-                            Text(statusText, color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
-                        }
+                                .size(9.dp)
+                                .clip(CircleShape)
+                                .background(dotColor)
+                        )
                     }
                 }
 
@@ -733,474 +725,33 @@ fun ConversationsScreen(
     }
 
     if (modalMode == "direct") {
-        NewDirectDialog(
+        NewDirectChatScreen(
             api = api,
-            onClose = { modalMode = null },
+            onBack = { modalMode = null },
             onCreated = {
                 modalMode = null
                 onConversationCreated(it)
             }
         )
     } else if (modalMode == "group") {
-        NewGroupDialog(
+        NewAudienceScreen(
+            isBroadcast = false,
             api = api,
-            onClose = { modalMode = null },
+            onBack = { modalMode = null },
             onCreated = {
                 modalMode = null
                 onConversationCreated(it)
             }
         )
     } else if (modalMode == "broadcast") {
-        NewBroadcastDialog(
+        NewAudienceScreen(
+            isBroadcast = true,
             api = api,
-            onClose = { modalMode = null },
+            onBack = { modalMode = null },
             onCreated = {
                 modalMode = null
                 onConversationCreated(it)
             }
         )
-    }
-}
-
-@Composable
-private fun NewDirectDialog(
-    api: FuntimeApi,
-    onClose: () -> Unit,
-    onCreated: (Conversation) -> Unit
-) {
-    val c = LocalFuntimeColors.current
-    val scope = rememberCoroutineScope()
-    var query by remember { mutableStateOf("") }
-    var users by remember { mutableStateOf<List<User>>(emptyList()) }
-    var loading by remember { mutableStateOf(false) }
-
-    LaunchedEffect(query) {
-        val trimmed = query.trim()
-        if (trimmed.isEmpty()) {
-            users = emptyList()
-            loading = false
-            return@LaunchedEffect
-        }
-        loading = true
-        delay(220)
-        try {
-            users = api.searchUsers(trimmed, exact = true)
-        } catch (_: Exception) {
-            users = emptyList()
-        } finally {
-            loading = false
-        }
-    }
-
-    Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Surface(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(16.dp),
-            shape = RoundedCornerShape(18.dp),
-            color = c.card
-        ) {
-            Column(modifier = Modifier.padding(18.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text("Start 1-to-1 Chat", fontSize = 17.sp, fontWeight = FontWeight.Bold, color = c.text)
-                    IconButton(onClick = onClose) {
-                        Icon(Icons.Default.Close, contentDescription = "Close", tint = c.textMuted)
-                    }
-                }
-
-                OutlinedTextField(
-                    value = query,
-                    onValueChange = { query = it },
-                    placeholder = {
-                        Text(
-                            "Exact username or mobile...",
-                            fontSize = 13.sp,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            softWrap = false
-                        )
-                    },
-                    singleLine = true,
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier.fillMaxWidth()
-                )
-
-                Spacer(Modifier.height(10.dp))
-
-                when {
-                    query.trim().isEmpty() -> {
-                        Text(
-                            text = "Enter a complete username or mobile number to start a chat.",
-                            color = c.textMuted,
-                            fontSize = 12.sp,
-                            modifier = Modifier.padding(vertical = 12.dp)
-                        )
-                    }
-                    loading -> {
-                        Text("Looking up user...", color = c.textMuted, fontSize = 12.sp, modifier = Modifier.padding(vertical = 12.dp))
-                    }
-                    users.isEmpty() -> {
-                        Text(
-                            text = "No user found with that exact username or mobile number.",
-                            color = c.textMuted,
-                            fontSize = 12.sp,
-                            modifier = Modifier.padding(vertical = 12.dp)
-                        )
-                    }
-                    else -> {
-                        users.forEach { u ->
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(c.surfaceAlt)
-                                    .clickable {
-                                        scope.launch {
-                                            runCatching { api.createOrGetDirect(u.id) }
-                                                .onSuccess { onCreated(it) }
-                                        }
-                                    }
-                                    .padding(12.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
-                            ) {
-                                AvatarView(label = u.displayName, avatarPath = u.avatarUrl, api = api, size = 38.dp)
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(u.displayName, color = c.text, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-                                    Text("@${u.username}", color = c.textMuted, fontSize = 12.sp)
-                                }
-                                Text("Chat", color = c.accent, fontWeight = FontWeight.Bold, fontSize = 13.sp)
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun NewGroupDialog(
-    api: FuntimeApi,
-    onClose: () -> Unit,
-    onCreated: (Conversation) -> Unit
-) {
-    val c = LocalFuntimeColors.current
-    val scope = rememberCoroutineScope()
-    var title by remember { mutableStateOf("") }
-    var query by remember { mutableStateOf("") }
-    var contacts by remember { mutableStateOf<List<User>>(emptyList()) }
-    var exactResults by remember { mutableStateOf<List<User>>(emptyList()) }
-    val selected = remember { mutableStateListOf<Long>() }
-    var submitting by remember { mutableStateOf(false) }
-    var errorMsg by remember { mutableStateOf<String?>(null) }
-
-    LaunchedEffect(Unit) {
-        runCatching { api.listContacts() }
-            .onSuccess { contacts = it }
-            .onFailure { errorMsg = it.message }
-    }
-
-    LaunchedEffect(query) {
-        val trimmed = query.trim()
-        if (trimmed.isEmpty()) {
-            exactResults = emptyList()
-            return@LaunchedEffect
-        }
-        delay(220)
-        runCatching { api.searchUsers(trimmed, exact = true) }
-            .onSuccess { exactResults = it }
-            .onFailure { exactResults = emptyList() }
-    }
-
-    val displayUsers = remember(contacts, exactResults) {
-        (exactResults + contacts).distinctBy { it.id }
-    }
-
-    Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Surface(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(16.dp),
-            shape = RoundedCornerShape(18.dp),
-            color = c.card
-        ) {
-            Column(modifier = Modifier.padding(18.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text("New Group Chat", fontSize = 17.sp, fontWeight = FontWeight.Bold, color = c.text)
-                    IconButton(onClick = onClose) {
-                        Icon(Icons.Default.Close, contentDescription = "Close", tint = c.textMuted)
-                    }
-                }
-
-                OutlinedTextField(
-                    value = title,
-                    onValueChange = { title = it },
-                    label = { Text("Group Name", maxLines = 1, overflow = TextOverflow.Ellipsis, softWrap = false) },
-                    singleLine = true,
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier.fillMaxWidth()
-                )
-                Spacer(Modifier.height(8.dp))
-                OutlinedTextField(
-                    value = query,
-                    onValueChange = { query = it },
-                    placeholder = {
-                        Text(
-                            "Exact username or mobile...",
-                            fontSize = 13.sp,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            softWrap = false
-                        )
-                    },
-                    singleLine = true,
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier.fillMaxWidth()
-                )
-                Spacer(Modifier.height(8.dp))
-                Text("Chat Contacts", color = c.textMuted, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
-                Spacer(Modifier.height(4.dp))
-
-                LazyColumn(modifier = Modifier.heightIn(max = 210.dp)) {
-                    if (displayUsers.isEmpty()) {
-                        item {
-                            Text(
-                                text = "No contacts in your chat list yet. Enter an exact username above.",
-                                color = c.textMuted,
-                                fontSize = 12.sp,
-                                modifier = Modifier.padding(vertical = 10.dp)
-                            )
-                        }
-                    } else {
-                        items(displayUsers, key = { it.id }) { u ->
-                            val isSel = selected.contains(u.id)
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clickable {
-                                        if (isSel) selected.remove(u.id) else selected.add(u.id)
-                                    }
-                                    .padding(vertical = 6.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                AvatarView(label = u.displayName, avatarPath = u.avatarUrl, api = api, size = 34.dp)
-                                Spacer(Modifier.width(10.dp))
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(u.displayName, color = c.text, fontWeight = FontWeight.Medium, fontSize = 14.sp)
-                                    Text("@${u.username}", color = c.textMuted, fontSize = 12.sp)
-                                }
-                                Checkbox(
-                                    checked = isSel,
-                                    onCheckedChange = {
-                                        if (isSel) selected.remove(u.id) else selected.add(u.id)
-                                    },
-                                    colors = CheckboxDefaults.colors(checkedColor = c.accent)
-                                )
-                            }
-                        }
-                    }
-                }
-
-                errorMsg?.let {
-                    Spacer(Modifier.height(6.dp))
-                    Text(it, color = c.danger, fontSize = 12.sp)
-                }
-
-                Spacer(Modifier.height(10.dp))
-                Button(
-                    onClick = {
-                        if (title.isBlank() || submitting) return@Button
-                        submitting = true
-                        errorMsg = null
-                        scope.launch {
-                            runCatching { api.createGroup(title.trim(), selected.toList()) }
-                                .onSuccess { onCreated(it) }
-                                .onFailure { errorMsg = it.message ?: "Failed to create group" }
-                            submitting = false
-                        }
-                    },
-                    enabled = title.isNotBlank() && !submitting,
-                    colors = ButtonDefaults.buttonColors(containerColor = c.accent),
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text(
-                        text = if (submitting) "Creating..." else "Create Group (${selected.size})",
-                        color = Color.White,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun NewBroadcastDialog(
-    api: FuntimeApi,
-    onClose: () -> Unit,
-    onCreated: (Conversation) -> Unit
-) {
-    val c = LocalFuntimeColors.current
-    val scope = rememberCoroutineScope()
-    var title by remember { mutableStateOf("") }
-    var query by remember { mutableStateOf("") }
-    var contacts by remember { mutableStateOf<List<User>>(emptyList()) }
-    var exactResults by remember { mutableStateOf<List<User>>(emptyList()) }
-    val selected = remember { mutableStateListOf<Long>() }
-    var submitting by remember { mutableStateOf(false) }
-    var errorMsg by remember { mutableStateOf<String?>(null) }
-
-    LaunchedEffect(Unit) {
-        runCatching { api.listContacts() }
-            .onSuccess { contacts = it }
-            .onFailure { errorMsg = it.message }
-    }
-
-    LaunchedEffect(query) {
-        val trimmed = query.trim()
-        if (trimmed.isEmpty()) {
-            exactResults = emptyList()
-            return@LaunchedEffect
-        }
-        delay(220)
-        runCatching { api.searchUsers(trimmed, exact = true) }
-            .onSuccess { exactResults = it }
-            .onFailure { exactResults = emptyList() }
-    }
-
-    val displayUsers = remember(contacts, exactResults) {
-        (exactResults + contacts).distinctBy { it.id }
-    }
-
-    Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Surface(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(16.dp),
-            shape = RoundedCornerShape(18.dp),
-            color = c.card
-        ) {
-            Column(modifier = Modifier.padding(18.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text("New Broadcast List", fontSize = 17.sp, fontWeight = FontWeight.Bold, color = c.text)
-                    IconButton(onClick = onClose) {
-                        Icon(Icons.Default.Close, contentDescription = "Close", tint = c.textMuted)
-                    }
-                }
-                Text("Messages send individually 1-to-1 to each recipient.", color = c.textMuted, fontSize = 12.sp)
-                Spacer(Modifier.height(8.dp))
-
-                OutlinedTextField(
-                    value = title,
-                    onValueChange = { title = it },
-                    label = { Text("Broadcast Name", maxLines = 1, overflow = TextOverflow.Ellipsis, softWrap = false) },
-                    singleLine = true,
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier.fillMaxWidth()
-                )
-                Spacer(Modifier.height(8.dp))
-                OutlinedTextField(
-                    value = query,
-                    onValueChange = { query = it },
-                    placeholder = {
-                        Text(
-                            "Exact username or mobile...",
-                            fontSize = 13.sp,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            softWrap = false
-                        )
-                    },
-                    singleLine = true,
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier.fillMaxWidth()
-                )
-                Spacer(Modifier.height(8.dp))
-
-                LazyColumn(modifier = Modifier.heightIn(max = 210.dp)) {
-                    if (displayUsers.isEmpty()) {
-                        item {
-                            Text(
-                                text = "No contacts in your chat list yet.",
-                                color = c.textMuted,
-                                fontSize = 12.sp,
-                                modifier = Modifier.padding(vertical = 10.dp)
-                            )
-                        }
-                    } else {
-                        items(displayUsers, key = { it.id }) { u ->
-                            val isSel = selected.contains(u.id)
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clickable {
-                                        if (isSel) selected.remove(u.id) else selected.add(u.id)
-                                    }
-                                    .padding(vertical = 6.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                AvatarView(label = u.displayName, avatarPath = u.avatarUrl, api = api, size = 34.dp)
-                                Spacer(Modifier.width(10.dp))
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(u.displayName, color = c.text, fontWeight = FontWeight.Medium, fontSize = 14.sp)
-                                    Text("@${u.username}", color = c.textMuted, fontSize = 12.sp)
-                                }
-                                Checkbox(
-                                    checked = isSel,
-                                    onCheckedChange = {
-                                        if (isSel) selected.remove(u.id) else selected.add(u.id)
-                                    },
-                                    colors = CheckboxDefaults.colors(checkedColor = c.accent)
-                                )
-                            }
-                        }
-                    }
-                }
-
-                errorMsg?.let {
-                    Spacer(Modifier.height(6.dp))
-                    Text(it, color = c.danger, fontSize = 12.sp)
-                }
-
-                Spacer(Modifier.height(10.dp))
-                Button(
-                    onClick = {
-                        if (title.isBlank() || submitting) return@Button
-                        submitting = true
-                        errorMsg = null
-                        scope.launch {
-                            runCatching { api.createBroadcast(title.trim(), selected.toList()) }
-                                .onSuccess { onCreated(it) }
-                                .onFailure { errorMsg = it.message ?: "Failed to create broadcast" }
-                            submitting = false
-                        }
-                    },
-                    enabled = title.isNotBlank() && !submitting,
-                    colors = ButtonDefaults.buttonColors(containerColor = c.accent),
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text(
-                        text = if (submitting) "Creating..." else "Create Broadcast (${selected.size})",
-                        color = Color.White,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
-            }
-        }
     }
 }

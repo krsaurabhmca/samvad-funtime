@@ -5,6 +5,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.BitmapFactory
 import android.net.Uri
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
@@ -26,11 +27,10 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.systemBarsPadding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
@@ -143,6 +143,7 @@ import com.funtime.chat.ui.components.createCameraCaptureFile
 import com.funtime.chat.ui.components.formatDurationSeconds
 import com.funtime.chat.ui.components.readPickedFile
 import com.funtime.chat.ui.theme.LocalFuntimeColors
+import com.funtime.chat.ui.theme.bottomImeAndNavPadding
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -453,9 +454,9 @@ fun ChatScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
+            .statusBarsPadding()
+            .bottomImeAndNavPadding()
             .background(c.wallpaper)
-            .systemBarsPadding()
-            .imePadding()
     ) {
         // Compact Top Header
         if (selectMode) {
@@ -1250,6 +1251,7 @@ fun ChatScreen(
                         Box(
                             modifier = Modifier
                                 .weight(1f)
+                                .heightIn(min = 24.dp)
                                 .padding(vertical = 6.dp, horizontal = 4.dp),
                             contentAlignment = Alignment.CenterStart
                         ) {
@@ -1257,7 +1259,8 @@ fun ChatScreen(
                                 Text(
                                     text = if (editingMsg != null) "Edit message..." else "Message",
                                     color = c.textMuted,
-                                    fontSize = 14.sp,
+                                    fontSize = 15.sp,
+                                    lineHeight = 20.sp,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                     softWrap = false
@@ -1276,9 +1279,9 @@ fun ChatScreen(
                                         }
                                     }
                                 },
-                                textStyle = TextStyle(color = c.text, fontSize = 14.sp),
+                                textStyle = TextStyle(color = c.text, fontSize = 15.sp, lineHeight = 20.sp),
                                 cursorBrush = SolidColor(c.accent),
-                                maxLines = 4,
+                                maxLines = 5,
                                 modifier = Modifier.fillMaxWidth()
                             )
                         }
@@ -1325,94 +1328,123 @@ fun ChatScreen(
         }
     }
 
-    // Message Action Dialog
+    // Docked Bottom Message Action Sheet (no floating popup)
     actionMsg?.let { m ->
+        BackHandler { actionMsg = null }
         val mine = m.senderId == currentUser.id
         val canEdit = mine && m.type != "system" && m.type != "audio"
         val canDelete = mine || isGroupAdmin
-        Dialog(onDismissRequest = { actionMsg = null }) {
-            Surface(shape = RoundedCornerShape(16.dp), color = c.card) {
-                Column(modifier = Modifier.padding(14.dp)) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color.Black.copy(alpha = 0.45f))
+                .clickable { actionMsg = null },
+            contentAlignment = Alignment.BottomCenter
+        ) {
+            Surface(
+                shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
+                color = c.card,
+                shadowElevation = 10.dp,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .bottomImeAndNavPadding()
+                    .clickable(enabled = false) {}
+            ) {
+                Column(modifier = Modifier.padding(horizontal = 18.dp, vertical = 14.dp)) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.CenterHorizontally)
+                            .width(38.dp)
+                            .height(4.dp)
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(c.border)
+                    )
+                    Spacer(Modifier.height(12.dp))
                     Text("Message Actions", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = c.text)
-                    Spacer(Modifier.height(6.dp))
+                    Spacer(Modifier.height(8.dp))
                     if (m.type != "system") {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
                                 .clickable {
                                     replyingTo = m
                                     editingMsg = null
                                     actionMsg = null
                                 }
-                                .padding(vertical = 9.dp),
+                                .padding(horizontal = 6.dp, vertical = 11.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
-                            Icon(Icons.AutoMirrored.Filled.Reply, contentDescription = null, tint = c.accent, modifier = Modifier.size(18.dp))
-                            Text("Reply", color = c.text, fontSize = 14.sp)
+                            Icon(Icons.AutoMirrored.Filled.Reply, contentDescription = null, tint = c.accent, modifier = Modifier.size(20.dp))
+                            Text("Reply", color = c.text, fontSize = 15.sp)
                         }
                     }
                     if (canEdit) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
                                 .clickable {
                                     editingMsg = m
                                     replyingTo = null
                                     text = m.body.orEmpty()
                                     actionMsg = null
                                 }
-                                .padding(vertical = 9.dp),
+                                .padding(horizontal = 6.dp, vertical = 11.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
-                            Icon(Icons.Default.Edit, contentDescription = null, tint = c.text, modifier = Modifier.size(18.dp))
-                            Text("Edit", color = c.text, fontSize = 14.sp)
+                            Icon(Icons.Default.Edit, contentDescription = null, tint = c.text, modifier = Modifier.size(20.dp))
+                            Text("Edit", color = c.text, fontSize = 15.sp)
                         }
                     }
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
                             .clickable {
                                 forwardIds = listOf(m.id)
                                 actionMsg = null
                             }
-                            .padding(vertical = 9.dp),
+                            .padding(horizontal = 6.dp, vertical = 11.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        Icon(Icons.AutoMirrored.Filled.Forward, contentDescription = null, tint = c.text, modifier = Modifier.size(18.dp))
-                        Text("Forward", color = c.text, fontSize = 14.sp)
+                        Icon(Icons.AutoMirrored.Filled.Forward, contentDescription = null, tint = c.text, modifier = Modifier.size(20.dp))
+                        Text("Forward", color = c.text, fontSize = 15.sp)
                     }
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
                             .clickable {
                                 selectMode = true
                                 if (!selectedIds.contains(m.id)) selectedIds.add(m.id)
                                 actionMsg = null
                             }
-                            .padding(vertical = 9.dp),
+                            .padding(horizontal = 6.dp, vertical = 11.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        Icon(Icons.Default.CheckBox, contentDescription = null, tint = c.text, modifier = Modifier.size(18.dp))
-                        Text("Select Multiple", color = c.text, fontSize = 14.sp)
+                        Icon(Icons.Default.CheckBox, contentDescription = null, tint = c.text, modifier = Modifier.size(20.dp))
+                        Text("Select Multiple", color = c.text, fontSize = 15.sp)
                     }
                     if (canDelete) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
                                 .clickable {
                                     confirmDeleteIds = listOf(m.id)
                                     actionMsg = null
                                 }
-                                .padding(vertical = 9.dp),
+                                .padding(horizontal = 6.dp, vertical = 11.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
-                            Icon(Icons.Default.Delete, contentDescription = null, tint = c.danger, modifier = Modifier.size(18.dp))
-                            Text("Delete", color = c.danger, fontSize = 14.sp)
+                            Icon(Icons.Default.Delete, contentDescription = null, tint = c.danger, modifier = Modifier.size(20.dp))
+                            Text("Delete", color = c.danger, fontSize = 15.sp)
                         }
                     }
                 }
@@ -1451,114 +1483,138 @@ fun ChatScreen(
         )
     }
 
-    // Confirm Multi-File / Camera Photo Send Dialog
+    // Full-Screen Multi-File / Camera Photo Composer
     if (pendingFiles.isNotEmpty()) {
-        AlertDialog(
-            onDismissRequest = { pendingFiles = emptyList() },
-            title = {
-                Text(
-                    if (pendingFiles.size == 1 && isImageAttachment(pendingFiles.first().mimeType, pendingFiles.first().name)) {
-                        "Send Photo"
-                    } else {
-                        "Send ${pendingFiles.size} file${if (pendingFiles.size > 1) "s" else ""}"
+        BackHandler {
+            pendingFiles = emptyList()
+            pendingCaption = ""
+        }
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .statusBarsPadding()
+                .bottomImeAndNavPadding()
+                .background(c.surface)
+        ) {
+            ScreenTopBar(
+                title = if (pendingFiles.size == 1 && isImageAttachment(pendingFiles.first().mimeType, pendingFiles.first().name)) {
+                    "Send Photo"
+                } else {
+                    "Send ${pendingFiles.size} file${if (pendingFiles.size > 1) "s" else ""}"
+                },
+                subtitle = title,
+                onBack = {
+                    pendingFiles = emptyList()
+                    pendingCaption = ""
+                },
+                trailing = {
+                    TextButton(onClick = { filePicker.launch("*/*") }) {
+                        Text("+ Add", color = Color.White, fontWeight = FontWeight.Bold)
                     }
-                )
-            },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (pendingFiles.size == 1) {
-                        val file = pendingFiles.first()
-                        val isImg = isImageAttachment(file.mimeType, file.name)
-                        var previewBmp by remember(file) { mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null) }
+                }
+            )
 
-                        LaunchedEffect(file) {
-                            if (isImg) {
-                                previewBmp = withContext(Dispatchers.Default) {
-                                    val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                                    BitmapFactory.decodeByteArray(file.bytes, 0, file.bytes.size, opts)
-                                    var sample = 1
-                                    while (opts.outWidth / sample > 900 || opts.outHeight / sample > 900) sample *= 2
-                                    BitmapFactory.decodeByteArray(
-                                        file.bytes,
-                                        0,
-                                        file.bytes.size,
-                                        BitmapFactory.Options().apply { inSampleSize = sample }
-                                    )?.asImageBitmap()
-                                }
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .padding(16.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                if (pendingFiles.size == 1) {
+                    val file = pendingFiles.first()
+                    val isImg = isImageAttachment(file.mimeType, file.name)
+                    var previewBmp by remember(file) { mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null) }
+
+                    LaunchedEffect(file) {
+                        if (isImg) {
+                            previewBmp = withContext(Dispatchers.Default) {
+                                val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                                BitmapFactory.decodeByteArray(file.bytes, 0, file.bytes.size, opts)
+                                var sample = 1
+                                while (opts.outWidth / sample > 900 || opts.outHeight / sample > 900) sample *= 2
+                                BitmapFactory.decodeByteArray(
+                                    file.bytes,
+                                    0,
+                                    file.bytes.size,
+                                    BitmapFactory.Options().apply { inSampleSize = sample }
+                                )?.asImageBitmap()
                             }
                         }
+                    }
 
-                        if (previewBmp != null) {
-                            Image(
-                                bitmap = previewBmp!!,
-                                contentDescription = file.name,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(180.dp)
-                                    .clip(RoundedCornerShape(12.dp)),
-                                contentScale = ContentScale.Crop
-                            )
-                        } else {
+                    if (previewBmp != null) {
+                        Image(
+                            bitmap = previewBmp!!,
+                            contentDescription = file.name,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .clip(RoundedCornerShape(16.dp)),
+                            contentScale = ContentScale.Fit
+                        )
+                    } else {
+                        Surface(
+                            shape = RoundedCornerShape(16.dp),
+                            color = c.card,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(c.surfaceAlt)
-                                    .padding(10.dp)
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                modifier = Modifier.padding(18.dp)
                             ) {
                                 Icon(
                                     if (isPdfAttachment(file.mimeType, file.name)) Icons.Default.PictureAsPdf else Icons.Default.Description,
                                     contentDescription = null,
-                                    tint = if (isPdfAttachment(file.mimeType, file.name)) Color(0xFFE11D48) else c.accent
+                                    tint = if (isPdfAttachment(file.mimeType, file.name)) Color(0xFFE11D48) else c.accent,
+                                    modifier = Modifier.size(36.dp)
                                 )
                                 Column(modifier = Modifier.weight(1f)) {
-                                    Text(file.name, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    Text(formatFileSize(file.bytes.size.toLong()), color = c.textMuted, fontSize = 11.sp)
+                                    Text(file.name, fontWeight = FontWeight.Bold, fontSize = 15.sp, color = c.text, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                    Text(formatFileSize(file.bytes.size.toLong()), color = c.textMuted, fontSize = 12.sp)
                                 }
                             }
                         }
-                    } else {
-                        LazyColumn(
-                            modifier = Modifier.heightIn(max = 220.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            itemsIndexed(pendingFiles) { idx, file ->
-                                val isImg = isImageAttachment(file.mimeType, file.name)
-                                var thumb by remember(file) { mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null) }
-                                LaunchedEffect(file) {
-                                    if (isImg) {
-                                        thumb = withContext(Dispatchers.Default) {
-                                            val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                                            BitmapFactory.decodeByteArray(file.bytes, 0, file.bytes.size, opts)
-                                            var sample = 1
-                                            while (opts.outWidth / sample > 240 || opts.outHeight / sample > 240) sample *= 2
-                                            BitmapFactory.decodeByteArray(
-                                                file.bytes,
-                                                0,
-                                                file.bytes.size,
-                                                BitmapFactory.Options().apply { inSampleSize = sample }
-                                            )?.asImageBitmap()
-                                        }
+                    }
+                } else {
+                    LazyColumn(
+                        modifier = Modifier.fillMaxSize(),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        itemsIndexed(pendingFiles) { idx, file ->
+                            val isImg = isImageAttachment(file.mimeType, file.name)
+                            var thumb by remember(file) { mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null) }
+                            LaunchedEffect(file) {
+                                if (isImg) {
+                                    thumb = withContext(Dispatchers.Default) {
+                                        val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                                        BitmapFactory.decodeByteArray(file.bytes, 0, file.bytes.size, opts)
+                                        var sample = 1
+                                        while (opts.outWidth / sample > 240 || opts.outHeight / sample > 240) sample *= 2
+                                        BitmapFactory.decodeByteArray(
+                                            file.bytes,
+                                            0,
+                                            file.bytes.size,
+                                            BitmapFactory.Options().apply { inSampleSize = sample }
+                                        )?.asImageBitmap()
                                     }
                                 }
+                            }
+                            Surface(shape = RoundedCornerShape(14.dp), color = c.card) {
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .clip(RoundedCornerShape(10.dp))
-                                        .background(c.surfaceAlt)
-                                        .padding(8.dp)
+                                        .padding(10.dp)
                                 ) {
                                     if (thumb != null) {
                                         Image(
                                             bitmap = thumb!!,
                                             contentDescription = file.name,
                                             modifier = Modifier
-                                                .size(40.dp)
-                                                .clip(RoundedCornerShape(8.dp)),
+                                                .size(48.dp)
+                                                .clip(RoundedCornerShape(10.dp)),
                                             contentScale = ContentScale.Crop
                                         )
                                     } else {
@@ -1566,115 +1622,108 @@ fun ChatScreen(
                                             if (isPdfAttachment(file.mimeType, file.name)) Icons.Default.PictureAsPdf else Icons.Default.Description,
                                             contentDescription = null,
                                             tint = if (isPdfAttachment(file.mimeType, file.name)) Color(0xFFE11D48) else c.accent,
-                                            modifier = Modifier.size(26.dp)
+                                            modifier = Modifier.size(32.dp)
                                         )
                                     }
                                     Column(modifier = Modifier.weight(1f)) {
-                                        Text(file.name, fontWeight = FontWeight.SemiBold, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                        Text(formatFileSize(file.bytes.size.toLong()), color = c.textMuted, fontSize = 10.sp)
+                                        Text(file.name, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        Text(formatFileSize(file.bytes.size.toLong()), color = c.textMuted, fontSize = 11.sp)
                                     }
                                     IconButton(
                                         onClick = {
                                             pendingFiles = pendingFiles.filterIndexed { i, _ -> i != idx }
                                         },
-                                        modifier = Modifier.size(28.dp)
+                                        modifier = Modifier.size(32.dp)
                                     ) {
-                                        Icon(Icons.Default.Close, contentDescription = "Remove", tint = c.textMuted, modifier = Modifier.size(16.dp))
+                                        Icon(Icons.Default.Close, contentDescription = "Remove", tint = c.textMuted, modifier = Modifier.size(18.dp))
                                     }
                                 }
                             }
                         }
                     }
+                }
+            }
 
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        TextButton(onClick = { filePicker.launch("*/*") }) {
-                            Text("+ Add More", color = c.accent, fontWeight = FontWeight.SemiBold)
-                        }
-                        Text(
-                            "${pendingFiles.size} selected",
-                            color = c.textMuted,
-                            fontSize = 11.sp
-                        )
-                    }
-
+            Surface(color = c.card, shadowElevation = 6.dp, modifier = Modifier.fillMaxWidth()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
                     OutlinedTextField(
                         value = pendingCaption,
                         onValueChange = { pendingCaption = it },
-                        label = {
+                        placeholder = {
                             Text(
-                                "Caption (Optional)",
+                                "Add a caption...",
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                                 softWrap = false
                             )
                         },
                         singleLine = true,
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.fillMaxWidth()
+                        shape = RoundedCornerShape(22.dp),
+                        modifier = Modifier.weight(1f)
                     )
-                }
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        val batch = pendingFiles
-                        val captionText = pendingCaption.trim().takeIf { it.isNotEmpty() }
-                        val replyTarget = replyingTo
-                        pendingFiles = emptyList()
-                        pendingCaption = ""
-                        replyingTo = null
-                        text = ""
-                        scope.launch {
-                            try {
-                                batch.forEachIndexed { idx, file ->
-                                    uploadName = if (batch.size > 1) "(${idx + 1}/${batch.size}) ${file.name}" else file.name
-                                    uploadPct = 0
-                                    val sent = api.uploadDocument(
-                                        convId = conversation.id,
-                                        fileName = file.name,
-                                        mimeType = file.mimeType,
-                                        bytes = file.bytes,
-                                        caption = if (idx == 0) captionText else null,
-                                        clientMsgId = makeClientMsgId(),
-                                        onProgress = { pct -> uploadPct = pct },
-                                        replyToId = if (idx == 0) replyTarget?.id else null
-                                    )
-                                    onMessageSent(sent)
+                    Box(
+                        modifier = Modifier
+                            .size(48.dp)
+                            .clip(CircleShape)
+                            .background(c.accent)
+                            .clickable {
+                                val batch = pendingFiles
+                                val captionText = pendingCaption.trim().takeIf { it.isNotEmpty() }
+                                val replyTarget = replyingTo
+                                pendingFiles = emptyList()
+                                pendingCaption = ""
+                                replyingTo = null
+                                text = ""
+                                scope.launch {
+                                    try {
+                                        batch.forEachIndexed { idx, file ->
+                                            uploadName = if (batch.size > 1) "(${idx + 1}/${batch.size}) ${file.name}" else file.name
+                                            uploadPct = 0
+                                            val sent = api.uploadDocument(
+                                                convId = conversation.id,
+                                                fileName = file.name,
+                                                mimeType = file.mimeType,
+                                                bytes = file.bytes,
+                                                caption = if (idx == 0) captionText else null,
+                                                clientMsgId = makeClientMsgId(),
+                                                onProgress = { pct -> uploadPct = pct },
+                                                replyToId = if (idx == 0) replyTarget?.id else null
+                                            )
+                                            onMessageSent(sent)
+                                        }
+                                    } catch (e: Exception) {
+                                        errorMsg = e.message ?: "Upload failed"
+                                    } finally {
+                                        uploadPct = null
+                                    }
                                 }
-                            } catch (e: Exception) {
-                                errorMsg = e.message ?: "Upload failed"
-                            } finally {
-                                uploadPct = null
-                            }
-                        }
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = c.accent)
-                ) {
-                    Text(if (pendingFiles.size > 1) "Send (${pendingFiles.size})" else "Send", color = Color.White)
+                            },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(Icons.AutoMirrored.Filled.Send, contentDescription = "Send", tint = Color.White)
+                    }
                 }
-            },
-            dismissButton = {
-                OutlinedButton(onClick = {
-                    pendingFiles = emptyList()
-                    pendingCaption = ""
-                }) { Text("Cancel") }
             }
-        )
+        }
     }
 
-    // Forward Dialog
+    // Full-Screen Forward Screen
     forwardIds?.let { ids ->
-        ForwardDialog(
-            currentUserId = currentUser.id,
+        ForwardMessageScreen(
             conversations = allConversations,
-            onClose = { forwardIds = null },
-            onForward = { targetConvIds ->
+            currentUserId = currentUser.id,
+            messageCount = ids.size,
+            api = api,
+            onBack = { forwardIds = null },
+            onSelectTarget = { targetConvId ->
                 scope.launch {
-                    runCatching { api.forwardMessages(ids, targetConvIds) }
+                    runCatching { api.forwardMessages(ids, listOf(targetConvId)) }
                         .onFailure { errorMsg = it.message ?: "Forward failed" }
                     forwardIds = null
                     selectMode = false
@@ -1741,64 +1790,5 @@ private fun QuickAttachOption(
         }
         Spacer(Modifier.height(4.dp))
         Text(label, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = c.text)
-    }
-}
-
-@Composable
-private fun ForwardDialog(
-    currentUserId: Long,
-    conversations: List<Conversation>,
-    onClose: () -> Unit,
-    onForward: (List<Long>) -> Unit
-) {
-    val c = LocalFuntimeColors.current
-    val selected = remember { mutableStateListOf<Long>() }
-
-    Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Surface(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(16.dp),
-            shape = RoundedCornerShape(18.dp),
-            color = c.card
-        ) {
-            Column(modifier = Modifier.padding(18.dp)) {
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    Text("Forward To", fontSize = 17.sp, fontWeight = FontWeight.Bold, color = c.text)
-                    IconButton(onClick = onClose) {
-                        Icon(Icons.Default.Close, contentDescription = "Close", tint = c.textMuted)
-                    }
-                }
-                LazyColumn(modifier = Modifier.heightIn(max = 280.dp)) {
-                    items(conversations, key = { it.id }) { conv ->
-                        val isSel = selected.contains(conv.id)
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable { if (isSel) selected.remove(conv.id) else selected.add(conv.id) }
-                                .padding(vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(conv.displayTitle(currentUserId), color = c.text, modifier = Modifier.weight(1f))
-                            Checkbox(
-                                checked = isSel,
-                                onCheckedChange = { if (isSel) selected.remove(conv.id) else selected.add(conv.id) },
-                                colors = CheckboxDefaults.colors(checkedColor = c.accent)
-                            )
-                        }
-                    }
-                }
-                Spacer(Modifier.height(10.dp))
-                Button(
-                    onClick = { onForward(selected.toList()) },
-                    enabled = selected.isNotEmpty(),
-                    colors = ButtonDefaults.buttonColors(containerColor = c.accent),
-                    shape = RoundedCornerShape(10.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text("Forward (${selected.size})", color = Color.White, fontWeight = FontWeight.Bold)
-                }
-            }
-        }
     }
 }

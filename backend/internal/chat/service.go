@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 
 	"github.com/go-sql-driver/mysql"
@@ -28,11 +29,17 @@ type WebhookDispatcher interface {
 	Dispatch(ctx context.Context, userIDs []uint64, eventType string, payload any)
 }
 
+// PushDispatcher emits asynchronous mobile push notifications.
+type PushDispatcher interface {
+	DispatchData(ctx context.Context, userIDs []uint64, data map[string]string)
+}
+
 // Service implements 1-to-1 and group chat business logic over MySQL.
 type Service struct {
 	db          *sql.DB
 	broadcaster Broadcaster
 	webhooks    WebhookDispatcher
+	push        PushDispatcher
 }
 
 // NewService constructs a chat Service.
@@ -42,6 +49,11 @@ func NewService(database *sql.DB, broadcaster Broadcaster, webhooks WebhookDispa
 		broadcaster: broadcaster,
 		webhooks:    webhooks,
 	}
+}
+
+// SetPushDispatcher wires an optional mobile push notification dispatcher.
+func (s *Service) SetPushDispatcher(p PushDispatcher) {
+	s.push = p
 }
 
 // DirectKey computes the deterministic unique key for a 1-to-1 pair.
@@ -859,8 +871,73 @@ func (s *Service) SendMessage(ctx context.Context, in SendMessageInput) (Message
 		}
 		s.webhooks.Dispatch(ctx, memberIDs, event, msg)
 	}
+	if s.push != nil && len(memberIDs) > 0 {
+		s.dispatchMessagePush(ctx, convType, memberIDs, msg)
+	}
 
 	return msg, nil
+}
+
+func (s *Service) dispatchMessagePush(ctx context.Context, convType string, memberIDs []uint64, msg Message) {
+	recipients := make([]uint64, 0, len(memberIDs))
+	for _, uid := range memberIDs {
+		if uid != msg.SenderID {
+			recipients = append(recipients, uid)
+		}
+	}
+	if len(recipients) == 0 {
+		return
+	}
+
+	convTitle := ""
+	if convType == "group" {
+		_ = s.db.QueryRowContext(
+			ctx,
+			`SELECT COALESCE(title, '') FROM conversations WHERE id = ?`,
+			msg.ConversationID,
+		).Scan(&convTitle)
+	}
+
+	previewBody := ""
+	if msg.Body != nil {
+		previewBody = strings.TrimSpace(*msg.Body)
+	}
+	if previewBody == "" {
+		switch msg.Type {
+		case "audio":
+			previewBody = "Voice note"
+		case "image":
+			previewBody = "Photo"
+		default:
+			if msg.Attachment != nil && msg.Attachment.FileName != "" {
+				previewBody = msg.Attachment.FileName
+			} else {
+				previewBody = "New message"
+			}
+		}
+	}
+	if runes := []rune(previewBody); len(runes) > 220 {
+		previewBody = string(runes[:217]) + "..."
+	}
+
+	senderName := strings.TrimSpace(msg.SenderName)
+	if senderName == "" {
+		senderName = strings.TrimSpace(msg.SenderUsername)
+	}
+	if senderName == "" {
+		senderName = "Samvad"
+	}
+
+	s.push.DispatchData(ctx, recipients, map[string]string{
+		"message_id":         strconv.FormatUint(msg.ID, 10),
+		"conversation_id":    strconv.FormatUint(msg.ConversationID, 10),
+		"conversation_title": convTitle,
+		"sender_id":          strconv.FormatUint(msg.SenderID, 10),
+		"sender_username":    msg.SenderUsername,
+		"sender_name":        senderName,
+		"type":               msg.Type,
+		"body":               previewBody,
+	})
 }
 
 // ListMessages returns cursor-paginated messages for a conversation in chronological order.

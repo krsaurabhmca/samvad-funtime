@@ -16,6 +16,7 @@ import (
 	"funtime/backend/internal/config"
 	"funtime/backend/internal/db"
 	"funtime/backend/internal/preview"
+	"funtime/backend/internal/push"
 	"funtime/backend/internal/storage"
 	"funtime/backend/internal/webhook"
 	"funtime/backend/internal/ws"
@@ -45,7 +46,14 @@ func main() {
 	authSvc := auth.NewService(database, cfg.JWTSecret, cfg.JWTTTL)
 	wsHub := ws.NewHub(database, authSvc)
 	whDispatcher := webhook.NewDispatcher(database)
+	fcmDispatcher := push.NewFCMDispatcher(database, cfg.FCMCredentialsFile)
+	if fcmDispatcher.Enabled() {
+		log.Printf("FCM live push notifications enabled (project: %s)", fcmDispatcher.ProjectID())
+	} else {
+		log.Println("FCM live push notifications disabled (no valid service account JSON)")
+	}
 	chatSvc := chat.NewService(database, wsHub, whDispatcher)
+	chatSvc.SetPushDispatcher(fcmDispatcher)
 
 	router := api.NewRouter(api.Dependencies{
 		DB:       database,

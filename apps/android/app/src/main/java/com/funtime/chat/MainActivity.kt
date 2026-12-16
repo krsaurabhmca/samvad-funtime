@@ -26,6 +26,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.core.content.ContextCompat
+import androidx.core.view.WindowCompat
 import com.funtime.chat.data.FuntimeApi
 import com.funtime.chat.data.SessionStore
 import com.funtime.chat.data.SocketEvents
@@ -66,22 +67,28 @@ class MainActivity : ComponentActivity() {
         FuntimeRuntime.isAppInForeground = false
     }
 
+    private fun extractConvId(intent: Intent?): Long? {
+        if (intent == null) return null
+        val direct = intent.getLongExtra(NotificationHelper.EXTRA_CONVERSATION_ID, -1L)
+        if (direct > 0L) return direct
+        return intent.getStringExtra("conversation_id")?.toLongOrNull()?.takeIf { it > 0L }
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        val cid = intent.getLongExtra(NotificationHelper.EXTRA_CONVERSATION_ID, -1L)
-        if (cid > 0L) {
+        extractConvId(intent)?.let { cid ->
             launchedConvIdState = cid
         }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        WindowCompat.setDecorFitsSystemWindows(window, false)
 
         NotificationHelper.ensureChannels(applicationContext)
-        val initialCid = intent?.getLongExtra(NotificationHelper.EXTRA_CONVERSATION_ID, -1L) ?: -1L
-        if (initialCid > 0L) {
-            launchedConvIdState = initialCid
+        extractConvId(intent)?.let { cid ->
+            launchedConvIdState = cid
         }
 
         val session = SessionStore(applicationContext)
@@ -346,7 +353,7 @@ class MainActivity : ComponentActivity() {
             }
 
             val authStatusColor = if (currentUser == null && !booting) {
-                if (isDark) Color(0xFF0F2A24) else Color(0xFF006D5B)
+                if (isDark) Color(0xFF0E201C) else Color(0xFF006D5B)
             } else {
                 null
             }

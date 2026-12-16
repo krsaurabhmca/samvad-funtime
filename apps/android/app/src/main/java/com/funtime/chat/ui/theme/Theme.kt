@@ -6,7 +6,11 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.windowInsetsTopHeight
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
@@ -17,6 +21,7 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
@@ -49,13 +54,13 @@ data class FuntimeColors(
 val LightFuntimeColors = FuntimeColors(
     isDark = false,
     wallpaper = Color(0xFFECE5DD),
-    surface = Color(0xFFF7F8FA),
+    surface = Color(0xFFF5F7F9),
     card = Color(0xFFFFFFFF),
     headerBg = Color(0xFF008069),
     headerAccent = Color(0xFF00A884),
     headerText = Color(0xFFFFFFFF),
-    surfaceAlt = Color(0xFFF0F2F5),
-    border = Color(0xFFE5E7EB),
+    surfaceAlt = Color(0xFFEEF1F4),
+    border = Color(0xFFE3E8EE),
     text = Color(0xFF111B21),
     textMuted = Color(0xFF667781),
     inputBg = Color(0xFFFFFFFF),
@@ -65,7 +70,7 @@ val LightFuntimeColors = FuntimeColors(
     bubbleOther = Color(0xFFFFFFFF),
     bubbleOtherText = Color(0xFF111B21),
     accent = Color(0xFF008069),
-    accentSoft = Color(0xFFE7F8F0),
+    accentSoft = Color(0xFFE6F7F1),
     unreadBadge = Color(0xFF25D366),
     tickBlue = Color(0xFF53BDEB),
     danger = Color(0xFFE11D48)
@@ -75,7 +80,7 @@ val DarkFuntimeColors = FuntimeColors(
     isDark = true,
     wallpaper = Color(0xFF0B141A),
     surface = Color(0xFF111B21),
-    card = Color(0xFF1A262D),
+    card = Color(0xFF18242B),
     headerBg = Color(0xFF1F2C34),
     headerAccent = Color(0xFF00A884),
     headerText = Color(0xFFE9EDEF),
@@ -98,6 +103,11 @@ val DarkFuntimeColors = FuntimeColors(
 
 val LocalFuntimeColors = staticCompositionLocalOf { LightFuntimeColors }
 
+/** Bottom inset helper that combines navigation bar and IME cleanly without double padding. */
+@Composable
+fun Modifier.bottomImeAndNavPadding(): Modifier =
+    this.windowInsetsPadding(WindowInsets.ime.union(WindowInsets.navigationBars))
+
 @Suppress("DEPRECATION")
 @Composable
 fun FuntimeTheme(
@@ -107,6 +117,7 @@ fun FuntimeTheme(
 ) {
     val palette = if (isDark) DarkFuntimeColors else LightFuntimeColors
     val topBarColor = statusBarOverride ?: palette.headerBg
+    val lightIconsOnStatusBar = topBarColor.luminance() > 0.55f
     val view = LocalView.current
     if (!view.isInEditMode) {
         SideEffect {
@@ -114,7 +125,7 @@ fun FuntimeTheme(
             window.statusBarColor = topBarColor.toArgb()
             window.navigationBarColor = palette.surface.toArgb()
             val controller = WindowCompat.getInsetsController(window, view)
-            controller.isAppearanceLightStatusBars = false
+            controller.isAppearanceLightStatusBars = lightIconsOnStatusBar
             controller.isAppearanceLightNavigationBars = !isDark
         }
     }

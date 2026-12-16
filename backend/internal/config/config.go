@@ -2,6 +2,7 @@ package config
 
 import (
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -20,14 +21,23 @@ type Config struct {
 	StorageDir         string
 	MaxUploadBytes     int64
 	CORSAllowedOrigins []string
+	FCMCredentialsFile string
 }
 
 // Load reads configuration from .env (if present) and environment variables.
 func Load() Config {
-	_ = godotenv.Load()
+	if _, err := os.Stat(".env"); err == nil {
+		_ = godotenv.Load(".env")
+	} else if exe, exeErr := os.Executable(); exeErr == nil {
+		exeEnv := filepath.Join(filepath.Dir(exe), ".env")
+		if _, statErr := os.Stat(exeEnv); statErr == nil {
+			_ = godotenv.Load(exeEnv)
+		}
+	}
 
 	ttlHours := getInt("JWT_TTL_HOURS", 168)
 	maxUploadMB := getInt("MAX_UPLOAD_MB", 50)
+	fcmCreds := resolvePath(getEnv("FCM_CREDENTIALS_FILE", "./firebase-service-account.json"))
 
 	return Config{
 		Port:               getEnv("APP_PORT", "8080"),
@@ -39,7 +49,26 @@ func Load() Config {
 		StorageDir:         getEnv("STORAGE_DIR", "./storage_data"),
 		MaxUploadBytes:     int64(maxUploadMB) * 1024 * 1024,
 		CORSAllowedOrigins: splitCSV(getEnv("CORS_ALLOWED_ORIGINS", "http://localhost:5173,http://localhost:3000,http://localhost:8081")),
+		FCMCredentialsFile: fcmCreds,
 	}
+}
+
+// resolvePath resolves a relative path against the executable directory if not found in cwd.
+func resolvePath(p string) string {
+	trimmed := strings.TrimSpace(p)
+	if trimmed == "" || filepath.IsAbs(trimmed) {
+		return trimmed
+	}
+	if _, err := os.Stat(trimmed); err == nil {
+		return trimmed
+	}
+	if exe, err := os.Executable(); err == nil {
+		candidate := filepath.Join(filepath.Dir(exe), trimmed)
+		if _, statErr := os.Stat(candidate); statErr == nil {
+			return candidate
+		}
+	}
+	return trimmed
 }
 
 func getEnv(key, fallback string) string {

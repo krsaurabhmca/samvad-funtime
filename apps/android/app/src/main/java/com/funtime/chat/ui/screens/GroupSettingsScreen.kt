@@ -17,7 +17,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.systemBarsPadding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -69,6 +69,7 @@ import com.funtime.chat.model.displayTitle
 import com.funtime.chat.ui.components.AvatarView
 import com.funtime.chat.ui.components.readPickedFile
 import com.funtime.chat.ui.theme.LocalFuntimeColors
+import com.funtime.chat.ui.theme.bottomImeAndNavPadding
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -140,8 +141,9 @@ fun GroupSettingsScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
+            .statusBarsPadding()
+            .bottomImeAndNavPadding()
             .background(c.surface)
-            .systemBarsPadding()
     ) {
         Row(
             modifier = Modifier
@@ -459,84 +461,16 @@ fun GroupSettingsScreen(
     }
 
     if (addMemberOpen) {
-        val existingIds = conversation.members.map { it.userId }.toSet()
-        val candidates = (exactResults + contacts)
-            .distinctBy { it.id }
-            .filterNot { it.id in existingIds }
-
-        Dialog(onDismissRequest = { addMemberOpen = false }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-            Surface(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(16.dp),
-                shape = RoundedCornerShape(18.dp),
-                color = c.card
-            ) {
-                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = if (isBroadcast) "Add Recipient" else "Add Member",
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 16.sp,
-                            color = c.text
-                        )
-                        IconButton(onClick = { addMemberOpen = false }) {
-                            Icon(Icons.Default.Close, contentDescription = "Close", tint = c.textMuted)
-                        }
-                    }
-
-                    OutlinedTextField(
-                        value = exactQuery,
-                        onValueChange = { exactQuery = it },
-                        placeholder = {
-                            Text(
-                                "Exact username or mobile...",
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                softWrap = false,
-                                fontSize = 13.sp
-                            )
-                        },
-                        singleLine = true,
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    )
-
-                    LazyColumn(modifier = Modifier.heightIn(max = 260.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        items(candidates, key = { it.id }) { u ->
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(c.surfaceAlt)
-                                    .clickable {
-                                        scope.launch {
-                                            runCatching { api.addGroupMember(conversation.id, u.id) }
-                                                .onSuccess {
-                                                    onConversationUpdated(it)
-                                                    addMemberOpen = false
-                                                }
-                                                .onFailure { error = it.message }
-                                        }
-                                    }
-                                    .padding(horizontal = 12.dp, vertical = 10.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(u.displayName, color = c.text, fontWeight = FontWeight.Medium, fontSize = 13.sp)
-                                    Text("@${u.username}", color = c.textMuted, fontSize = 11.sp)
-                                }
-                                Text("+ Add", color = c.accent, fontWeight = FontWeight.Bold, fontSize = 12.sp)
-                            }
-                        }
-                    }
-                }
+        AddMemberScreen(
+            conversationId = conversation.id,
+            isBroadcast = isBroadcast,
+            existingMemberIds = conversation.members.map { it.userId }.toSet(),
+            api = api,
+            onBack = { addMemberOpen = false },
+            onUpdated = { updated ->
+                onConversationUpdated(updated)
+                addMemberOpen = false
             }
-        }
+        )
     }
 }
