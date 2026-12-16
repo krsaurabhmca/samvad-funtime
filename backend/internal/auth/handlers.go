@@ -14,7 +14,44 @@ import (
 	"github.com/go-sql-driver/mysql"
 )
 
-var validUsername = regexp.MustCompile(`^[a-zA-Z0-9_]{3,32}$`)
+var (
+	validUsername = regexp.MustCompile(`^[a-zA-Z0-9_]{3,32}$`)
+	validMobile   = regexp.MustCompile(`^\+?[0-9]{7,15}$`)
+)
+
+func normalizeMobile(raw string) (string, bool) {
+	replacer := strings.NewReplacer(" ", "", "-", "", "(", "", ")", "", ".", "")
+	clean := replacer.Replace(strings.TrimSpace(raw))
+	if !validMobile.MatchString(clean) {
+		return "", false
+	}
+	return clean, true
+}
+
+func generateUsername(displayName, mobile string) string {
+	var b strings.Builder
+	for _, r := range strings.ToLower(displayName) {
+		if (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') || r == '_' {
+			b.WriteRune(r)
+		}
+		if b.Len() >= 16 {
+			break
+		}
+	}
+	base := b.String()
+	if len(base) < 2 {
+		base = "user"
+	}
+
+	digits := strings.TrimPrefix(mobile, "+")
+	if len(digits) > 4 {
+		digits = digits[len(digits)-4:]
+	}
+
+	suffixBuf := make([]byte, 2)
+	_, _ = rand.Read(suffixBuf)
+	return base + "_" + digits + "_" + hex.EncodeToString(suffixBuf)
+}
 
 // Handlers serves authentication, user search, API keys, and webhook management routes.
 type Handlers struct {
@@ -29,12 +66,14 @@ func NewHandlers(authService *Service) *Handlers {
 type registerReq struct {
 	Username    string `json:"username"`
 	DisplayName string `json:"display_name"`
+	Name        string `json:"name"`
+	Mobile      string `json:"mobile"`
 	Email       string `json:"email"`
 	Password    string `json:"password"`
 }
 
 type loginReq struct {
-	Identifier string `json:"identifier"` // email or username
+	Identifier string `json:"identifier"` // mobile, username, or email
 	Password   string `json:"password"`
 }
 
@@ -50,6 +89,9 @@ type createWebhookReq struct {
 
 type updateProfileReq struct {
 	DisplayName *string `json:"display_name"`
+	Username    *string `json:"username"`
+	Email       *string `json:"email"`
+	Mobile      *string `json:"mobile"`
 	AvatarURL   *string `json:"avatar_url"`
 }
 
@@ -58,7 +100,7 @@ type changePasswordReq struct {
 	NewPassword     string `json:"new_password"`
 }
 
-// Register creates a user account and returns a JWT token.
+// Register creates a user account (name, mobile, password; username & email optional) and returns a JWT token.
 func (h *Handlers) Register(w http.ResponseWriter, r *http.Request) {
 	var req registerReq
 	if err := httpx.DecodeJSON(r, &req); err != nil {
@@ -66,21 +108,39 @@ func (h *Handlers) Register(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	req.Username = strings.ToLower(strings.TrimSpace(req.Username))
 	req.DisplayName = strings.TrimSpace(req.DisplayName)
-	req.Email = strings.ToLower(strings.TrimSpace(req.Email))
+	if req.DisplayName == "" {
+		req.DisplayName = strings.TrimSpace(req.Name)
+	}
+	if req.DisplayName == "" || len(req.DisplayName) > 80 {
+		httpx.WriteError(w, http.StatusBadRequest, "name must be 1-80 characters")
+		return
+	}
 
-	if !validUsername.MatchString(req.Username) {
+	mobile, ok := normalizeMobile(req.Mobile)
+	if !ok {
+		httpx.WriteError(w, http.StatusBadRequest, "valid mobile number (7-15 digits) is required")
+		return
+	}
+
+	req.Username = strings.ToLower(strings.TrimSpace(req.Username))
+	if req.Username == "" {
+		req.Username = generateUsername(req.DisplayName, mobile)
+	} else if !validUsername.MatchString(req.Username) {
 		httpx.WriteError(w, http.StatusBadRequest, "username must be 3-32 alphanumeric or underscore characters")
 		return
 	}
-	if req.DisplayName == "" {
-		req.DisplayName = req.Username
+
+	var emailVal *string
+	req.Email = strings.ToLower(strings.TrimSpace(req.Email))
+	if req.Email != "" {
+		if !strings.Contains(req.Email, "@") || !strings.Contains(req.Email, ".") || len(req.Email) < 5 {
+			httpx.WriteError(w, http.StatusBadRequest, "valid email is required")
+			return
+		}
+		emailVal = &req.Email
 	}
-	if !strings.Contains(req.Email, "@") || len(req.Email) < 5 {
-		httpx.WriteError(w, http.StatusBadRequest, "valid email is required")
-		return
-	}
+
 	if len(req.Password) < 6 {
 		httpx.WriteError(w, http.StatusBadRequest, "password must be at least 6 characters")
 		return
@@ -94,13 +154,13 @@ func (h *Handlers) Register(w http.ResponseWriter, r *http.Request) {
 
 	res, err := h.auth.db.ExecContext(
 		r.Context(),
-		`INSERT INTO users (username, display_name, email, password_hash) VALUES (?, ?, ?, ?)`,
-		req.Username, req.DisplayName, req.Email, hash,
+		`INSERT INTO users (username, display_name, email, mobile, password_hash) VALUES (?, ?, ?, ?, ?)`,
+		req.Username, req.DisplayName, emailVal, mobile, hash,
 	)
 	if err != nil {
 		var mysqlErr *mysql.MySQLError
 		if errors.As(err, &mysqlErr) && mysqlErr.Number == 1062 {
-			httpx.WriteError(w, http.StatusConflict, "username or email already exists")
+			httpx.WriteError(w, http.StatusConflict, "mobile number, username, or email already exists")
 			return
 		}
 		httpx.WriteError(w, http.StatusInternalServerError, "failed to create user")
@@ -126,7 +186,7 @@ func (h *Handlers) Register(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// Login authenticates a user by username or email and returns a JWT token.
+// Login authenticates a user by mobile number, username, or email and returns a JWT token.
 func (h *Handlers) Login(w http.ResponseWriter, r *http.Request) {
 	var req loginReq
 	if err := httpx.DecodeJSON(r, &req); err != nil {
@@ -135,20 +195,26 @@ func (h *Handlers) Login(w http.ResponseWriter, r *http.Request) {
 	}
 
 	ident := strings.ToLower(strings.TrimSpace(req.Identifier))
+	ident = strings.TrimPrefix(ident, "@")
 	if ident == "" || req.Password == "" {
-		httpx.WriteError(w, http.StatusBadRequest, "identifier and password are required")
+		httpx.WriteError(w, http.StatusBadRequest, "mobile/username/email and password are required")
 		return
+	}
+
+	mobileIdent, ok := normalizeMobile(req.Identifier)
+	if !ok {
+		mobileIdent = ident
 	}
 
 	var user User
 	var passwordHash string
 	const q = `
-		SELECT id, username, display_name, email, avatar_url, last_seen_at, created_at, password_hash
+		SELECT id, username, display_name, email, mobile, avatar_url, last_seen_at, created_at, password_hash
 		FROM users
-		WHERE email = ? OR username = ?
+		WHERE mobile = ? OR email = ? OR username = ?
 		LIMIT 1`
-	err := h.auth.db.QueryRowContext(r.Context(), q, ident, ident).Scan(
-		&user.ID, &user.Username, &user.DisplayName, &user.Email,
+	err := h.auth.db.QueryRowContext(r.Context(), q, mobileIdent, ident, ident).Scan(
+		&user.ID, &user.Username, &user.DisplayName, &user.Email, &user.Mobile,
 		&user.AvatarURL, &user.LastSeenAt, &user.CreatedAt, &passwordHash,
 	)
 	if err != nil {
@@ -188,7 +254,7 @@ func (h *Handlers) Me(w http.ResponseWriter, r *http.Request) {
 	httpx.WriteJSON(w, http.StatusOK, map[string]any{"user": user})
 }
 
-// UpdateProfile updates the authenticated user's display name and/or avatar URL.
+// UpdateProfile updates the authenticated user's profile fields (name, username, email, mobile, avatar).
 func (h *Handlers) UpdateProfile(w http.ResponseWriter, r *http.Request) {
 	p, ok := FromContext(r.Context())
 	if !ok {
@@ -217,6 +283,36 @@ func (h *Handlers) UpdateProfile(w http.ResponseWriter, r *http.Request) {
 		user.DisplayName = name
 	}
 
+	if req.Username != nil {
+		uname := strings.ToLower(strings.TrimSpace(strings.TrimPrefix(*req.Username, "@")))
+		if !validUsername.MatchString(uname) {
+			httpx.WriteError(w, http.StatusBadRequest, "username must be 3-32 alphanumeric or underscore characters")
+			return
+		}
+		user.Username = uname
+	}
+
+	if req.Email != nil {
+		em := strings.ToLower(strings.TrimSpace(*req.Email))
+		if em == "" {
+			user.Email = nil
+		} else if !strings.Contains(em, "@") || !strings.Contains(em, ".") || len(em) < 5 {
+			httpx.WriteError(w, http.StatusBadRequest, "valid email is required")
+			return
+		} else {
+			user.Email = &em
+		}
+	}
+
+	if req.Mobile != nil {
+		mob, ok := normalizeMobile(*req.Mobile)
+		if !ok {
+			httpx.WriteError(w, http.StatusBadRequest, "valid mobile number (7-15 digits) is required")
+			return
+		}
+		user.Mobile = &mob
+	}
+
 	if req.AvatarURL != nil {
 		avatar := strings.TrimSpace(*req.AvatarURL)
 		if avatar == "" {
@@ -231,9 +327,14 @@ func (h *Handlers) UpdateProfile(w http.ResponseWriter, r *http.Request) {
 
 	if _, err := h.auth.db.ExecContext(
 		r.Context(),
-		`UPDATE users SET display_name = ?, avatar_url = ? WHERE id = ?`,
-		user.DisplayName, user.AvatarURL, p.UserID,
+		`UPDATE users SET display_name = ?, username = ?, email = ?, mobile = ?, avatar_url = ? WHERE id = ?`,
+		user.DisplayName, user.Username, user.Email, user.Mobile, user.AvatarURL, p.UserID,
 	); err != nil {
+		var mysqlErr *mysql.MySQLError
+		if errors.As(err, &mysqlErr) && mysqlErr.Number == 1062 {
+			httpx.WriteError(w, http.StatusConflict, "username, email, or mobile number already exists")
+			return
+		}
 		httpx.WriteError(w, http.StatusInternalServerError, "failed to update profile")
 		return
 	}
@@ -297,19 +398,37 @@ func (h *Handlers) ChangePassword(w http.ResponseWriter, r *http.Request) {
 	httpx.WriteJSON(w, http.StatusOK, map[string]any{"updated": true})
 }
 
-// SearchUsers finds users by username, display_name, or email.
+// SearchUsers finds users; with exact=1 it requires the complete username or mobile number.
 func (h *Handlers) SearchUsers(w http.ResponseWriter, r *http.Request) {
 	p, _ := FromContext(r.Context())
 	q := strings.TrimSpace(r.URL.Query().Get("q"))
-	like := "%" + q + "%"
+	exact := r.URL.Query().Get("exact") == "1" || strings.EqualFold(r.URL.Query().Get("exact"), "true")
 
-	const query = `
-		SELECT id, username, display_name, email, avatar_url, last_seen_at, created_at
-		FROM users
-		WHERE id != ? AND (? = '' OR username LIKE ? OR display_name LIKE ? OR email LIKE ?)
-		ORDER BY display_name ASC
-		LIMIT 30`
-	rows, err := h.auth.db.QueryContext(r.Context(), query, p.UserID, q, like, like, like)
+	var rows *sql.Rows
+	var err error
+	if exact {
+		if q == "" {
+			httpx.WriteJSON(w, http.StatusOK, map[string]any{"users": []User{}})
+			return
+		}
+		uname := strings.ToLower(strings.TrimPrefix(q, "@"))
+		mob, _ := normalizeMobile(q)
+		const exactQuery = `
+			SELECT id, username, display_name, email, mobile, avatar_url, last_seen_at, created_at
+			FROM users
+			WHERE id != ? AND (username = ? OR (? != '' AND mobile = ?))
+			LIMIT 5`
+		rows, err = h.auth.db.QueryContext(r.Context(), exactQuery, p.UserID, uname, mob, mob)
+	} else {
+		like := "%" + q + "%"
+		const query = `
+			SELECT id, username, display_name, email, mobile, avatar_url, last_seen_at, created_at
+			FROM users
+			WHERE id != ? AND (? = '' OR username LIKE ? OR display_name LIKE ? OR email LIKE ? OR mobile LIKE ?)
+			ORDER BY display_name ASC
+			LIMIT 30`
+		rows, err = h.auth.db.QueryContext(r.Context(), query, p.UserID, q, like, like, like, like)
+	}
 	if err != nil {
 		httpx.WriteError(w, http.StatusInternalServerError, "failed to search users")
 		return
@@ -319,13 +438,53 @@ func (h *Handlers) SearchUsers(w http.ResponseWriter, r *http.Request) {
 	users := make([]User, 0)
 	for rows.Next() {
 		var u User
-		if err := rows.Scan(&u.ID, &u.Username, &u.DisplayName, &u.Email, &u.AvatarURL, &u.LastSeenAt, &u.CreatedAt); err != nil {
+		if err := rows.Scan(&u.ID, &u.Username, &u.DisplayName, &u.Email, &u.Mobile, &u.AvatarURL, &u.LastSeenAt, &u.CreatedAt); err != nil {
 			httpx.WriteError(w, http.StatusInternalServerError, "failed to scan users")
 			return
 		}
+		// Never expose other members' private mobile numbers or email addresses.
+		u.Mobile = nil
+		u.Email = nil
 		users = append(users, u)
 	}
 	httpx.WriteJSON(w, http.StatusOK, map[string]any{"users": users})
+}
+
+// ListContacts returns users who already share a chat or group with the caller, without exposing mobile numbers.
+func (h *Handlers) ListContacts(w http.ResponseWriter, r *http.Request) {
+	p, ok := FromContext(r.Context())
+	if !ok {
+		httpx.WriteError(w, http.StatusUnauthorized, "unauthorized")
+		return
+	}
+
+	const q = `
+		SELECT DISTINCT u.id, u.username, u.display_name, u.avatar_url, u.last_seen_at, u.created_at
+		FROM users u
+		JOIN conversation_members peer_cm ON peer_cm.user_id = u.id
+		JOIN conversation_members my_cm ON my_cm.conversation_id = peer_cm.conversation_id AND my_cm.user_id = ?
+		JOIN conversations c ON c.id = peer_cm.conversation_id
+		WHERE u.id != ?
+		  AND c.type IN ('direct', 'group')
+		ORDER BY u.display_name ASC`
+
+	rows, err := h.auth.db.QueryContext(r.Context(), q, p.UserID, p.UserID)
+	if err != nil {
+		httpx.WriteError(w, http.StatusInternalServerError, "failed to list contacts")
+		return
+	}
+	defer rows.Close()
+
+	contacts := make([]User, 0)
+	for rows.Next() {
+		var u User
+		if err := rows.Scan(&u.ID, &u.Username, &u.DisplayName, &u.AvatarURL, &u.LastSeenAt, &u.CreatedAt); err != nil {
+			httpx.WriteError(w, http.StatusInternalServerError, "failed to scan contacts")
+			return
+		}
+		contacts = append(contacts, u)
+	}
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{"contacts": contacts})
 }
 
 // ListAPIKeys returns all API keys owned by the authenticated user.
@@ -513,13 +672,70 @@ func (h *Handlers) DeleteWebhook(w http.ResponseWriter, r *http.Request) {
 	httpx.WriteJSON(w, http.StatusOK, map[string]any{"deleted": true})
 }
 
+type pushTokenReq struct {
+	Platform string `json:"platform"`
+	Token    string `json:"token"`
+}
+
+// RegisterPushToken saves or refreshes a device push token for the authenticated user.
+func (h *Handlers) RegisterPushToken(w http.ResponseWriter, r *http.Request) {
+	p, ok := FromContext(r.Context())
+	if !ok {
+		httpx.WriteError(w, http.StatusUnauthorized, "unauthorized")
+		return
+	}
+	var req pushTokenReq
+	if err := httpx.DecodeJSON(r, &req); err != nil {
+		httpx.WriteError(w, http.StatusBadRequest, "invalid JSON payload")
+		return
+	}
+	req.Token = strings.TrimSpace(req.Token)
+	req.Platform = strings.ToLower(strings.TrimSpace(req.Platform))
+	if req.Platform == "" {
+		req.Platform = "android"
+	}
+	if req.Token == "" || len(req.Token) > 512 {
+		httpx.WriteError(w, http.StatusBadRequest, "valid token is required")
+		return
+	}
+	if _, err := h.auth.db.ExecContext(
+		r.Context(),
+		`INSERT INTO push_tokens (user_id, platform, token) VALUES (?, ?, ?)
+		 ON DUPLICATE KEY UPDATE user_id = VALUES(user_id), platform = VALUES(platform), updated_at = CURRENT_TIMESTAMP(3)`,
+		p.UserID, req.Platform, req.Token,
+	); err != nil {
+		httpx.WriteError(w, http.StatusInternalServerError, "failed to save push token")
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{"registered": true})
+}
+
+// DeletePushToken removes a push token on logout.
+func (h *Handlers) DeletePushToken(w http.ResponseWriter, r *http.Request) {
+	p, ok := FromContext(r.Context())
+	if !ok {
+		httpx.WriteError(w, http.StatusUnauthorized, "unauthorized")
+		return
+	}
+	var req pushTokenReq
+	if err := httpx.DecodeJSON(r, &req); err != nil {
+		httpx.WriteError(w, http.StatusBadRequest, "invalid JSON payload")
+		return
+	}
+	tok := strings.TrimSpace(req.Token)
+	if tok != "" {
+		_, _ = h.auth.db.ExecContext(r.Context(), `DELETE FROM push_tokens WHERE user_id = ? AND token = ?`, p.UserID, tok)
+	}
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{"deleted": true})
+}
+
 func (h *Handlers) findUserByID(r *http.Request, id uint64) (User, error) {
 	var u User
 	err := h.auth.db.QueryRowContext(
 		r.Context(),
-		`SELECT id, username, display_name, email, avatar_url, last_seen_at, created_at FROM users WHERE id = ?`,
+		`SELECT id, username, display_name, email, mobile, avatar_url, last_seen_at, created_at FROM users WHERE id = ?`,
 		id,
-	).Scan(&u.ID, &u.Username, &u.DisplayName, &u.Email, &u.AvatarURL, &u.LastSeenAt, &u.CreatedAt)
+	).Scan(&u.ID, &u.Username, &u.DisplayName, &u.Email, &u.Mobile, &u.AvatarURL, &u.LastSeenAt, &u.CreatedAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return User{}, err
 	}

@@ -114,13 +114,16 @@ func (h *Handlers) UploadDocument(w http.ResponseWriter, r *http.Request) {
 			httpx.WriteError(w, http.StatusBadRequest, "invalid conversation_id")
 			return
 		}
-		isMember, err := h.chatSvc.IsMember(r.Context(), p.UserID, convID)
-		if err != nil {
-			httpx.WriteError(w, http.StatusInternalServerError, "failed to verify membership")
-			return
-		}
-		if !isMember {
-			httpx.WriteError(w, http.StatusForbidden, "not a member of this conversation")
+		if _, err := h.chatSvc.CanPost(r.Context(), p.UserID, convID); err != nil {
+			if errors.Is(err, chat.ErrNotAdmin) || errors.Is(err, chat.ErrForbidden) {
+				httpx.WriteError(w, http.StatusForbidden, err.Error())
+				return
+			}
+			if errors.Is(err, chat.ErrNotFound) {
+				httpx.WriteError(w, http.StatusNotFound, err.Error())
+				return
+			}
+			httpx.WriteError(w, http.StatusInternalServerError, "failed to verify conversation access")
 			return
 		}
 	}
@@ -129,6 +132,14 @@ func (h *Handlers) UploadDocument(w http.ResponseWriter, r *http.Request) {
 		msgType := "document"
 		if strings.HasPrefix(att.MimeType, "image/") {
 			msgType = "image"
+		} else if strings.HasPrefix(att.MimeType, "audio/") {
+			msgType = "audio"
+		}
+		var replyToPtr *uint64
+		if replyStr := strings.TrimSpace(r.FormValue("reply_to_id")); replyStr != "" {
+			if rid, err := strconv.ParseUint(replyStr, 10, 64); err == nil && rid > 0 {
+				replyToPtr = &rid
+			}
 		}
 		attID := att.ID
 		msg, err := h.chatSvc.SendMessage(r.Context(), chat.SendMessageInput{
@@ -138,8 +149,13 @@ func (h *Handlers) UploadDocument(w http.ResponseWriter, r *http.Request) {
 			Type:           msgType,
 			Body:           r.FormValue("body"),
 			AttachmentID:   &attID,
+			ReplyToID:      replyToPtr,
 		})
 		if err != nil {
+			if errors.Is(err, chat.ErrNotAdmin) || errors.Is(err, chat.ErrForbidden) {
+				httpx.WriteError(w, http.StatusForbidden, err.Error())
+				return
+			}
 			httpx.WriteError(w, http.StatusInternalServerError, "file uploaded but failed to send message")
 			return
 		}
@@ -177,9 +193,9 @@ func (h *Handlers) UploadAvatar(w http.ResponseWriter, r *http.Request) {
 	var u auth.User
 	if err := h.db.QueryRowContext(
 		r.Context(),
-		`SELECT id, username, display_name, email, avatar_url, last_seen_at, created_at FROM users WHERE id = ?`,
+		`SELECT id, username, display_name, email, mobile, avatar_url, last_seen_at, created_at FROM users WHERE id = ?`,
 		p.UserID,
-	).Scan(&u.ID, &u.Username, &u.DisplayName, &u.Email, &u.AvatarURL, &u.LastSeenAt, &u.CreatedAt); err != nil {
+	).Scan(&u.ID, &u.Username, &u.DisplayName, &u.Email, &u.Mobile, &u.AvatarURL, &u.LastSeenAt, &u.CreatedAt); err != nil {
 		httpx.WriteError(w, http.StatusInternalServerError, "failed to load updated user")
 		return
 	}
@@ -187,6 +203,68 @@ func (h *Handlers) UploadAvatar(w http.ResponseWriter, r *http.Request) {
 	httpx.WriteJSON(w, http.StatusOK, map[string]any{
 		"attachment": att,
 		"user":       u,
+	})
+}
+
+// UploadConversationAvatar uploads a group/broadcast icon image (admin only).
+func (h *Handlers) UploadConversationAvatar(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.FromContext(r.Context())
+	convID, err := httpx.ParseUintParam(r, "id")
+	if err != nil {
+		httpx.WriteError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	att, ok := h.saveUploadedAttachment(w, r, p.UserID)
+	if !ok {
+		return
+	}
+	if !strings.HasPrefix(att.MimeType, "image/") {
+		httpx.WriteError(w, http.StatusBadRequest, "group icon must be an image file")
+		return
+	}
+	avatarURL := att.DownloadURL
+	conv, err := h.chatSvc.UpdateGroupSettings(r.Context(), p.UserID, convID, nil, nil, &avatarURL, nil)
+	if err != nil {
+		if errors.Is(err, chat.ErrNotAdmin) || errors.Is(err, chat.ErrForbidden) {
+			httpx.WriteError(w, http.StatusForbidden, err.Error())
+			return
+		}
+		httpx.WriteError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{
+		"attachment":   att,
+		"conversation": conv,
+	})
+}
+
+// UploadStatusMedia uploads an image status with optional caption and link.
+func (h *Handlers) UploadStatusMedia(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.FromContext(r.Context())
+	att, ok := h.saveUploadedAttachment(w, r, p.UserID)
+	if !ok {
+		return
+	}
+	if !strings.HasPrefix(att.MimeType, "image/") {
+		httpx.WriteError(w, http.StatusBadRequest, "status media must be an image file")
+		return
+	}
+	attID := att.ID
+	st, err := h.chatSvc.CreateStatus(r.Context(), chat.CreateStatusInput{
+		UserID:       p.UserID,
+		Type:         "image",
+		TextBody:     r.FormValue("text_body"),
+		LinkURL:      r.FormValue("link_url"),
+		BgColor:      r.FormValue("bg_color"),
+		AttachmentID: &attID,
+	})
+	if err != nil {
+		httpx.WriteError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	httpx.WriteJSON(w, http.StatusCreated, map[string]any{
+		"attachment": att,
+		"status":     st,
 	})
 }
 
@@ -230,14 +308,37 @@ func (h *Handlers) DownloadDocument(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if sharedCount == 0 {
-			var avatarCount int
+			var avatarCount, groupAvatarCount, statusCount int
 			avatarPath := fmt.Sprintf("/v1/documents/%d", attID)
 			_ = h.db.QueryRowContext(
 				r.Context(),
 				`SELECT COUNT(*) FROM users WHERE avatar_url = ?`,
 				avatarPath,
 			).Scan(&avatarCount)
-			if avatarCount == 0 {
+			_ = h.db.QueryRowContext(
+				r.Context(),
+				`SELECT COUNT(*) FROM conversations c
+				 JOIN conversation_members cm ON cm.conversation_id = c.id AND cm.user_id = ?
+				 WHERE c.avatar_url = ?`,
+				p.UserID, avatarPath,
+			).Scan(&groupAvatarCount)
+			_ = h.db.QueryRowContext(
+				r.Context(),
+				`SELECT COUNT(*) FROM statuses st
+				 WHERE st.attachment_id = ? AND st.expires_at > CURRENT_TIMESTAMP(3)
+				   AND (
+				       st.user_id = ?
+				       OR EXISTS (
+				           SELECT 1
+				           FROM conversation_members cm1
+				           JOIN conversation_members cm2 ON cm2.conversation_id = cm1.conversation_id
+				           JOIN conversations c ON c.id = cm1.conversation_id
+				           WHERE cm1.user_id = st.user_id AND cm2.user_id = ? AND c.type IN ('direct', 'group')
+				       )
+				   )`,
+				attID, p.UserID, p.UserID,
+			).Scan(&statusCount)
+			if avatarCount == 0 && groupAvatarCount == 0 && statusCount == 0 {
 				httpx.WriteError(w, http.StatusForbidden, "access denied")
 				return
 			}
@@ -286,8 +387,9 @@ func (h *Handlers) ListConversationDocuments(w http.ResponseWriter, r *http.Requ
 		FROM messages m
 		JOIN attachments a ON a.id = m.attachment_id
 		JOIN users u ON u.id = m.sender_id
-		WHERE m.conversation_id = ? AND m.deleted_at IS NULL`
-	args := []any{convID}
+		WHERE m.conversation_id = ? AND m.deleted_at IS NULL
+		  AND m.id > COALESCE((SELECT cleared_before_message_id FROM conversation_members WHERE conversation_id = ? AND user_id = ?), 0)`
+	args := []any{convID, convID, p.UserID}
 	if kind == "image" {
 		query += ` AND a.mime_type LIKE 'image/%'`
 	} else if kind == "document" {

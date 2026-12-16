@@ -42,3 +42,18 @@ func TestJWTAndPasswordAndAPIKey(t *testing.T) {
 		t.Fatal("HashToken mismatch")
 	}
 }
+
+func TestNormalizeMobileAndGenerateUsername(t *testing.T) {
+	mob, ok := normalizeMobile(" +91 98765-43210 ")
+	if !ok || mob != "+919876543210" {
+		t.Fatalf("unexpected normalized mobile: %q ok=%v", mob, ok)
+	}
+	if _, ok := normalizeMobile("123"); ok {
+		t.Fatal("expected short mobile to fail validation")
+	}
+
+	uname := generateUsername("Alice Johnson!", "+919876543210")
+	if !validUsername.MatchString(uname) {
+		t.Fatalf("generated username %q does not satisfy validUsername", uname)
+	}
+}

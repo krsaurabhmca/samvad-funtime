@@ -34,7 +34,8 @@ type User struct {
 	ID          uint64     `json:"id"`
 	Username    string     `json:"username"`
 	DisplayName string     `json:"display_name"`
-	Email       string     `json:"email"`
+	Email       *string    `json:"email,omitempty"`
+	Mobile      *string    `json:"mobile,omitempty"`
 	AvatarURL   *string    `json:"avatar_url,omitempty"`
 	LastSeenAt  *time.Time `json:"last_seen_at,omitempty"`
 	CreatedAt   time.Time  `json:"created_at"`

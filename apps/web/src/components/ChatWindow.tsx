@@ -1,16 +1,23 @@
-import { useEffect, useRef, useState, type DragEvent, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type DragEvent, type FormEvent, type TouchEvent } from 'react';
 import {
   ArrowLeft,
+  Camera,
   Check,
-  CheckCheck,
   CheckSquare,
   CornerUpRight,
   Download,
   FileText,
   FolderOpen,
   Forward,
+  Image as ImageIcon,
+  Mic,
+  MoreVertical,
   Paperclip,
   Pencil,
+  Pin,
+  PinOff,
+  Plus,
+  Reply,
   Search,
   Send,
   Trash2,
@@ -24,6 +31,9 @@ import {
   formatTime,
   getConversationTitle,
   getPeerMember,
+  isAudioAttachment,
+  isImageAttachment,
+  isPdfAttachment,
   makeClientMsgId,
   type Conversation,
   type Message,
@@ -32,6 +42,9 @@ import {
 import { apiClient, wsSocket } from '../lib/funtime';
 import { Avatar } from './Avatar';
 import { LinkifiedText, LinkPreviewCard } from './LinkPreviewCard';
+import { MediaPreviewModal, type PreviewMediaItem } from './MediaPreviewModal';
+import { MessageReceipt } from './MessageReceipt';
+import { VoiceNotePlayer } from './VoiceNotePlayer';
 
 interface ChatWindowProps {
   currentUser: User;
@@ -44,6 +57,8 @@ interface ChatWindowProps {
   onMessagesDeleted: (convId: number, messageIds: number[]) => void;
   onRequestForward: (messageIds: number[]) => void;
   onOpenDrawer: (tab: 'vault' | 'members' | 'search') => void;
+  onPinConversation: (convId: number, pinned: boolean) => void;
+  onDeleteConversation: (convId: number) => void;
 }
 
 export function ChatWindow({
@@ -57,32 +72,53 @@ export function ChatWindow({
   onMessagesDeleted,
   onRequestForward,
   onOpenDrawer,
+  onPinConversation,
+  onDeleteConversation,
 }: ChatWindowProps) {
   const [text, setText] = useState('');
   const [sending, setSending] = useState(false);
   const [editingMsg, setEditingMsg] = useState<Message | null>(null);
+  const [replyingTo, setReplyingTo] = useState<Message | null>(null);
 
   const [selectMode, setSelectMode] = useState(false);
   const [selectedIds, setSelectedIds] = useState<number[]>([]);
 
   const [uploadPct, setUploadPct] = useState<number | null>(null);
   const [uploadName, setUploadName] = useState<string | null>(null);
-  const [pendingFile, setPendingFile] = useState<{
-    file: File;
-    previewUrl: string | null;
-    caption: string;
-  } | null>(null);
+  const [pendingFiles, setPendingFiles] = useState<
+    Array<{ id: string; file: File; previewUrl: string | null }>
+  >([]);
+  const [pendingCaption, setPendingCaption] = useState('');
+
+  const [recording, setRecording] = useState(false);
+  const [recordSecs, setRecordSecs] = useState(0);
+  const mediaRecorderRef = useRef<MediaRecorder | null>(null);
+  const recordChunksRef = useRef<Blob[]>([]);
+  const recordTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const cancelRecordingRef = useRef(false);
+
+  const [previewMedia, setPreviewMedia] = useState<PreviewMediaItem | null>(null);
   const [confirmDelete, setConfirmDelete] = useState<{ ids: number[]; bulk: boolean } | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [dismissedDraftUrl, setDismissedDraftUrl] = useState<string | null>(null);
   const [dragging, setDragging] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [highlightedId, setHighlightedId] = useState<number | null>(null);
+  const [headerMenuOpen, setHeaderMenuOpen] = useState(false);
+  const [attachMenuOpen, setAttachMenuOpen] = useState(false);
+  const [confirmDeleteChat, setConfirmDeleteChat] = useState(false);
+
+  const headerMenuRef = useRef<HTMLDivElement | null>(null);
+  const attachMenuRef = useRef<HTMLDivElement | null>(null);
 
   const draftUrl = extractFirstUrl(text);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const cameraInputRef = useRef<HTMLInputElement | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
   const endRef = useRef<HTMLDivElement | null>(null);
+  const msgRefs = useRef<Record<number, HTMLDivElement | null>>({});
+  const touchSwipeRef = useRef<{ msgId: number; startX: number; startY: number } | null>(null);
   const typingTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const title = getConversationTitle(conversation, currentUser.id);
@@ -94,24 +130,40 @@ export function ChatWindow({
     setSelectMode(false);
     setSelectedIds([]);
     setEditingMsg(null);
+    setReplyingTo(null);
     setConfirmDelete(null);
+    setConfirmDeleteChat(false);
+    setHeaderMenuOpen(false);
+    setAttachMenuOpen(false);
     setDismissedDraftUrl(null);
-    setPendingFile((prev) => {
-      if (prev?.previewUrl) URL.revokeObjectURL(prev.previewUrl);
-      return null;
+    setPendingFiles((prev) => {
+      prev.forEach((p) => {
+        if (p.previewUrl) URL.revokeObjectURL(p.previewUrl);
+      });
+      return [];
     });
+    setPendingCaption('');
     setText('');
   }, [conversation.id]);
+
+  useEffect(() => {
+    function handleOutsideClick(e: MouseEvent) {
+      if (headerMenuRef.current && !headerMenuRef.current.contains(e.target as Node)) {
+        setHeaderMenuOpen(false);
+      }
+      if (attachMenuRef.current && !attachMenuRef.current.contains(e.target as Node)) {
+        setAttachMenuOpen(false);
+      }
+    }
+    document.addEventListener('click', handleOutsideClick);
+    return () => document.removeEventListener('click', handleOutsideClick);
+  }, []);
 
   useEffect(() => {
     if (!editingMsg) {
       endRef.current?.scrollIntoView({ behavior: 'smooth' });
     }
   }, [messages.length, conversation.id, editingMsg]);
-
-  const maxPeerReadId = conversation.members
-    .filter((m) => m.user_id !== currentUser.id)
-    .reduce((max, m) => Math.max(max, m.last_read_message_id), 0);
 
   const typingNames = typingUserIds
     .filter((id) => id !== currentUser.id)
@@ -130,9 +182,25 @@ export function ChatWindow({
 
   function startEditing(m: Message) {
     setEditingMsg(m);
+    setReplyingTo(null);
     setText(m.body ?? '');
     setError(null);
     setTimeout(() => inputRef.current?.focus(), 40);
+  }
+
+  function startReplying(m: Message) {
+    setEditingMsg(null);
+    setReplyingTo(m);
+    setError(null);
+    setTimeout(() => inputRef.current?.focus(), 40);
+  }
+
+  function scrollToMessage(msgId: number) {
+    const el = msgRefs.current[msgId];
+    if (!el) return;
+    el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    setHighlightedId(msgId);
+    setTimeout(() => setHighlightedId((cur) => (cur === msgId ? null : cur)), 1400);
   }
 
   function cancelEditing() {
@@ -175,13 +243,16 @@ export function ChatWindow({
     setSending(true);
     setError(null);
     wsSocket.sendTypingStop(conversation.id);
+    const replyId = replyingTo?.id;
     try {
       const msg = await apiClient.sendMessage(conversation.id, {
         body: trimmed,
         type: 'text',
+        reply_to_id: replyId,
         client_msg_id: makeClientMsgId(),
       });
       setText('');
+      setReplyingTo(null);
       onMessageSent(msg);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to send message');
@@ -221,43 +292,77 @@ export function ChatWindow({
     }
   }
 
-  function stageFileForConfirmation(file: File) {
-    const previewUrl = file.type.startsWith('image/') ? URL.createObjectURL(file) : null;
-    setPendingFile((prev) => {
-      if (prev?.previewUrl) URL.revokeObjectURL(prev.previewUrl);
-      return { file, previewUrl, caption: text.trim() };
+  function stageFilesForConfirmation(fileList: FileList | File[]) {
+    const files = Array.from(fileList);
+    if (files.length === 0) return;
+    const mapped = files.map((file, i) => {
+      const canPreview =
+        isImageAttachment(file.type, file.name) || isPdfAttachment(file.type, file.name);
+      return {
+        id: `${Date.now()}_${i}_${file.name}`,
+        file,
+        previewUrl: canPreview ? URL.createObjectURL(file) : null,
+      };
+    });
+    setPendingFiles((prev) => [...prev, ...mapped]);
+    if (text.trim() && !pendingCaption) {
+      setPendingCaption(text.trim());
+    }
+  }
+
+  function removePendingFile(id: string) {
+    setPendingFiles((prev) => {
+      const target = prev.find((p) => p.id === id);
+      if (target?.previewUrl) URL.revokeObjectURL(target.previewUrl);
+      return prev.filter((p) => p.id !== id);
     });
   }
 
-  function cancelPendingFile() {
-    setPendingFile((prev) => {
-      if (prev?.previewUrl) URL.revokeObjectURL(prev.previewUrl);
-      return null;
+  function cancelPendingFiles() {
+    setPendingFiles((prev) => {
+      prev.forEach((p) => {
+        if (p.previewUrl) URL.revokeObjectURL(p.previewUrl);
+      });
+      return [];
     });
+    setPendingCaption('');
   }
 
-  async function confirmAndSendFile(e: FormEvent) {
+  async function confirmAndSendFiles(e: FormEvent) {
     e.preventDefault();
-    if (!pendingFile) return;
-    const { file, caption, previewUrl } = pendingFile;
-    if (previewUrl) URL.revokeObjectURL(previewUrl);
-    setPendingFile(null);
+    if (pendingFiles.length === 0) return;
+    const batch = [...pendingFiles];
+    const caption = pendingCaption.trim();
+    const replyId = replyingTo?.id;
 
+    batch.forEach((p) => {
+      if (p.previewUrl) URL.revokeObjectURL(p.previewUrl);
+    });
+    setPendingFiles([]);
+    setPendingCaption('');
+    setReplyingTo(null);
     setError(null);
-    setUploadName(file.name);
-    setUploadPct(0);
+
     try {
-      const res = await apiClient.uploadDocument(
-        {
-          file,
-          conversationId: conversation.id,
-          body: caption.trim() || undefined,
-          clientMsgId: makeClientMsgId(),
-        },
-        (pct) => setUploadPct(pct),
-      );
+      for (let idx = 0; idx < batch.length; idx++) {
+        const item = batch[idx];
+        setUploadName(
+          batch.length > 1 ? `(${idx + 1}/${batch.length}) ${item.file.name}` : item.file.name,
+        );
+        setUploadPct(0);
+        const res = await apiClient.uploadDocument(
+          {
+            file: item.file,
+            conversationId: conversation.id,
+            body: idx === 0 && caption ? caption : undefined,
+            replyToId: idx === 0 ? replyId : undefined,
+            clientMsgId: makeClientMsgId(),
+          },
+          (pct) => setUploadPct(pct),
+        );
+        if (res.message) onMessageSent(res.message);
+      }
       if (text.trim()) setText('');
-      if (res.message) onMessageSent(res.message);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Document upload failed');
     } finally {
@@ -266,11 +371,87 @@ export function ChatWindow({
     }
   }
 
+  async function startVoiceRecording() {
+    if (recording || !navigator.mediaDevices?.getUserMedia) {
+      setError('Microphone recording is not supported in this browser.');
+      return;
+    }
+    setError(null);
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const mimeType = MediaRecorder.isTypeSupported('audio/webm;codecs=opus')
+        ? 'audio/webm;codecs=opus'
+        : MediaRecorder.isTypeSupported('audio/webm')
+          ? 'audio/webm'
+          : '';
+      const recorder = mimeType ? new MediaRecorder(stream, { mimeType }) : new MediaRecorder(stream);
+      recordChunksRef.current = [];
+      cancelRecordingRef.current = false;
+
+      recorder.ondataavailable = (ev) => {
+        if (ev.data.size > 0) recordChunksRef.current.push(ev.data);
+      };
+      recorder.onstop = async () => {
+        stream.getTracks().forEach((t) => t.stop());
+        if (recordTimerRef.current) {
+          clearInterval(recordTimerRef.current);
+          recordTimerRef.current = null;
+        }
+        const wasCanceled = cancelRecordingRef.current;
+        setRecording(false);
+        setRecordSecs(0);
+        if (wasCanceled || recordChunksRef.current.length === 0) return;
+
+        const actualMime = recorder.mimeType || 'audio/webm';
+        const ext = actualMime.includes('mp4') ? 'm4a' : actualMime.includes('ogg') ? 'ogg' : 'webm';
+        const blob = new Blob(recordChunksRef.current, { type: actualMime });
+        const file = new File([blob], `voice_${Date.now()}.${ext}`, { type: actualMime });
+
+        setUploadName('Voice Note');
+        setUploadPct(0);
+        try {
+          const res = await apiClient.uploadDocument(
+            {
+              file,
+              conversationId: conversation.id,
+              replyToId: replyingTo?.id,
+              clientMsgId: makeClientMsgId(),
+            },
+            (pct) => setUploadPct(pct),
+          );
+          setReplyingTo(null);
+          if (res.message) onMessageSent(res.message);
+        } catch (err) {
+          setError(err instanceof Error ? err.message : 'Failed to send voice note');
+        } finally {
+          setUploadPct(null);
+          setUploadName(null);
+        }
+      };
+
+      mediaRecorderRef.current = recorder;
+      recorder.start();
+      setRecording(true);
+      setRecordSecs(0);
+      recordTimerRef.current = setInterval(() => setRecordSecs((s) => s + 1), 1000);
+    } catch {
+      setError('Microphone permission denied.');
+    }
+  }
+
+  function stopVoiceRecording(cancel: boolean) {
+    cancelRecordingRef.current = cancel;
+    if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
+      mediaRecorderRef.current.stop();
+    }
+  }
+
   function handleDrop(e: DragEvent<HTMLDivElement>) {
     e.preventDefault();
     setDragging(false);
-    const file = e.dataTransfer.files?.[0];
-    if (file) stageFileForConfirmation(file);
+    if (e.dataTransfer.files?.length) {
+      stageFilesForConfirmation(e.dataTransfer.files);
+    }
   }
 
   const canDeleteSelected = selectedIds.some((id) => {
@@ -336,82 +517,187 @@ export function ChatWindow({
           </div>
         </header>
       ) : (
-        <header className="px-4 py-3 border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/95 flex items-center justify-between gap-3">
+        <header className="h-[60px] px-4 border-b border-slate-200 dark:border-slate-800 bg-[#f0f2f5] dark:bg-[#202c33] flex items-center justify-between gap-3 shrink-0">
           <div className="flex items-center gap-3 min-w-0">
             <button
               type="button"
               onClick={onBackMobile}
-              className="md:hidden p-1.5 rounded-lg text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+              className="md:hidden w-9 h-9 rounded-full flex items-center justify-center text-[#54656f] dark:text-[#aebac1] hover:bg-black/5 dark:hover:bg-white/10 cursor-pointer"
             >
               <ArrowLeft className="w-5 h-5" />
             </button>
-            <Avatar
-              label={title}
-              avatarUrl={peer?.avatar_url}
-              isGroup={conversation.type === 'group'}
-              online={conversation.type === 'direct' ? Boolean(peer?.online) : false}
-              size="sm"
-            />
-            <div className="min-w-0">
-              <h2 className="text-sm font-semibold text-slate-900 dark:text-white truncate">{title}</h2>
-              <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
-                {typingNames.length > 0 ? (
-                  <span className="text-emerald-600 dark:text-emerald-400 font-medium">
-                    {typingNames.join(', ')} typing...
-                  </span>
-                ) : conversation.type === 'group' ? (
-                  `${conversation.members.length} members`
-                ) : peer?.online ? (
-                  <span className="text-emerald-600 dark:text-emerald-400 font-medium">Online</span>
-                ) : (
-                  `@${peer?.username ?? 'user'}`
-                )}
-              </p>
-            </div>
-          </div>
-
-          <div className="flex items-center gap-1">
             <button
               type="button"
-              onClick={() => setSelectMode(true)}
-              title="Select Multiple Messages"
-              className="p-2 rounded-lg text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-white transition cursor-pointer"
+              onClick={() => {
+                if (conversation.type === 'group' || conversation.type === 'broadcast') {
+                  onOpenDrawer('members');
+                }
+              }}
+              className={`flex items-center gap-3 min-w-0 text-left ${
+                conversation.type === 'group' || conversation.type === 'broadcast' ? 'cursor-pointer' : 'cursor-default'
+              }`}
             >
-              <CheckSquare className="w-4 h-4" />
+              <Avatar
+                label={title}
+                avatarUrl={conversation.type === 'direct' ? peer?.avatar_url : conversation.avatar_url}
+                isGroup={conversation.type === 'group' || conversation.type === 'broadcast'}
+                online={conversation.type === 'direct' ? Boolean(peer?.online) : false}
+                size="sm"
+              />
+              <div className="min-w-0">
+                <h2 className="text-[15px] font-semibold text-[#111b21] dark:text-[#e9edef] truncate">{title}</h2>
+                <p className="text-[12px] text-[#667781] dark:text-[#8696a0] truncate">
+                  {typingNames.length > 0 ? (
+                    <span className="text-[#00a884] font-medium">
+                      {typingNames.join(', ')} typing...
+                    </span>
+                  ) : conversation.type === 'broadcast' ? (
+                    `${conversation.members.filter((m) => m.user_id !== currentUser.id).length} recipients · 1-to-1`
+                  ) : conversation.type === 'group' ? (
+                    `${conversation.members.length} members`
+                  ) : peer?.online ? (
+                    <span className="text-[#00a884] font-medium">online</span>
+                  ) : (
+                    `@${peer?.username ?? 'user'}`
+                  )}
+                </p>
+              </div>
+            </button>
+          </div>
+
+          <div className="flex items-center gap-1 shrink-0" ref={headerMenuRef}>
+            <button
+              type="button"
+              onClick={() => onOpenDrawer('vault')}
+              title="Shared Documents Vault"
+              className="h-9 px-3 rounded-full bg-[#00a884]/12 hover:bg-[#00a884]/20 text-xs font-semibold text-[#008069] dark:text-[#00a884] flex items-center gap-1.5 transition cursor-pointer"
+            >
+              <FolderOpen className="w-4 h-4" />
+              <span className="hidden sm:inline">Vault</span>
             </button>
             <button
               type="button"
               onClick={() => onOpenDrawer('search')}
               title="Search Messages"
-              className="p-2 rounded-lg text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-white transition cursor-pointer"
+              className="w-9 h-9 rounded-full flex items-center justify-center text-[#54656f] dark:text-[#aebac1] hover:bg-black/5 dark:hover:bg-white/10 transition cursor-pointer"
             >
-              <Search className="w-4 h-4" />
+              <Search className="w-[18px] h-[18px]" />
             </button>
-            <button
-              type="button"
-              onClick={() => onOpenDrawer('vault')}
-              title="Shared Documents Vault"
-              className="px-2.5 py-1.5 rounded-lg bg-emerald-50 dark:bg-slate-800/80 hover:bg-emerald-100 dark:hover:bg-slate-800 text-xs font-medium text-emerald-700 dark:text-emerald-300 flex items-center gap-1.5 transition cursor-pointer"
-            >
-              <FolderOpen className="w-4 h-4" />
-              <span className="hidden sm:inline">Files Vault</span>
-            </button>
-            {conversation.type === 'group' && (
+            {(conversation.type === 'group' || conversation.type === 'broadcast') && (
               <button
                 type="button"
                 onClick={() => onOpenDrawer('members')}
-                title="Group Members"
-                className="p-2 rounded-lg text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-white transition cursor-pointer"
+                title={conversation.type === 'broadcast' ? 'Broadcast Info' : 'Group Info'}
+                className="w-9 h-9 rounded-full flex items-center justify-center text-[#54656f] dark:text-[#aebac1] hover:bg-black/5 dark:hover:bg-white/10 transition cursor-pointer"
               >
-                <Users className="w-4 h-4" />
+                <Users className="w-[18px] h-[18px]" />
               </button>
             )}
+
+            <div className="relative">
+              <button
+                type="button"
+                title="Chat Menu"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setHeaderMenuOpen((o) => !o);
+                }}
+                className={`w-9 h-9 rounded-full flex items-center justify-center transition cursor-pointer ${
+                  headerMenuOpen
+                    ? 'bg-black/10 dark:bg-white/15 text-[#111b21] dark:text-white'
+                    : 'text-[#54656f] dark:text-[#aebac1] hover:bg-black/5 dark:hover:bg-white/10'
+                }`}
+              >
+                <MoreVertical className="w-[18px] h-[18px]" />
+              </button>
+
+              {headerMenuOpen && (
+                <div
+                  onClick={(e) => e.stopPropagation()}
+                  className="absolute right-0 top-11 z-40 w-52 rounded-xl border border-slate-200/90 dark:border-slate-700/80 bg-white dark:bg-[#233138] py-1.5 shadow-xl text-[13px] text-[#111b21] dark:text-[#e9edef]"
+                >
+                  {(conversation.type === 'group' || conversation.type === 'broadcast') && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setHeaderMenuOpen(false);
+                        onOpenDrawer('members');
+                      }}
+                      className="w-full px-4 py-2 flex items-center gap-3 hover:bg-[#f5f6f6] dark:hover:bg-[#182229] cursor-pointer text-left"
+                    >
+                      <Users className="w-4 h-4 text-[#54656f] dark:text-[#aebac1]" />
+                      {conversation.type === 'broadcast' ? 'Broadcast info' : 'Group info'}
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setHeaderMenuOpen(false);
+                      setSelectMode(true);
+                    }}
+                    className="w-full px-4 py-2 flex items-center gap-3 hover:bg-[#f5f6f6] dark:hover:bg-[#182229] cursor-pointer text-left"
+                  >
+                    <CheckSquare className="w-4 h-4 text-[#54656f] dark:text-[#aebac1]" />
+                    Select messages
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setHeaderMenuOpen(false);
+                      onOpenDrawer('vault');
+                    }}
+                    className="w-full px-4 py-2 flex items-center gap-3 hover:bg-[#f5f6f6] dark:hover:bg-[#182229] cursor-pointer text-left"
+                  >
+                    <FolderOpen className="w-4 h-4 text-[#54656f] dark:text-[#aebac1]" />
+                    Files Vault
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setHeaderMenuOpen(false);
+                      onPinConversation(conversation.id, !conversation.is_pinned);
+                    }}
+                    className="w-full px-4 py-2 flex items-center gap-3 hover:bg-[#f5f6f6] dark:hover:bg-[#182229] cursor-pointer text-left"
+                  >
+                    {conversation.is_pinned ? (
+                      <PinOff className="w-4 h-4 text-[#54656f] dark:text-[#aebac1]" />
+                    ) : (
+                      <Pin className="w-4 h-4 text-[#00a884]" />
+                    )}
+                    {conversation.is_pinned ? 'Unpin chat' : 'Pin chat'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setHeaderMenuOpen(false);
+                      onBackMobile();
+                    }}
+                    className="w-full px-4 py-2 flex items-center gap-3 hover:bg-[#f5f6f6] dark:hover:bg-[#182229] cursor-pointer text-left"
+                  >
+                    <X className="w-4 h-4 text-[#54656f] dark:text-[#aebac1]" />
+                    Close chat
+                  </button>
+                  <div className="my-1 border-t border-slate-200 dark:border-slate-700/70" />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setHeaderMenuOpen(false);
+                      setConfirmDeleteChat(true);
+                    }}
+                    className="w-full px-4 py-2 flex items-center gap-3 text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/30 cursor-pointer text-left"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                    Delete chat
+                  </button>
+                </div>
+              )}
+            </div>
           </div>
         </header>
       )}
 
       {/* Messages Feed */}
-      <div className="flex-1 overflow-y-auto px-4 py-4 space-y-2.5 bg-[radial-gradient(rgba(148,163,184,0.16)_1px,transparent_1px)] dark:bg-[radial-gradient(rgba(148,163,184,0.08)_1px,transparent_1px)] [background-size:18px_18px]">
+      <div className="flex-1 overflow-y-auto px-4 py-4 space-y-2 bg-[#efeae2] dark:bg-[#0b141a] bg-[radial-gradient(rgba(17,27,33,0.06)_1px,transparent_1px)] dark:bg-[radial-gradient(rgba(233,237,239,0.05)_1px,transparent_1px)] [background-size:20px_20px]">
         {messages.length === 0 ? (
           <div className="h-full flex flex-col items-center justify-center text-center text-slate-500 text-xs gap-2">
             <FileText className="w-9 h-9 text-slate-400 dark:text-slate-700" />
@@ -422,21 +708,47 @@ export function ChatWindow({
             const mine = m.sender_id === currentUser.id;
             const canDelete = mine || isGroupAdmin;
             const canEdit = mine && m.type !== 'system';
-            const isRead = mine && m.id <= maxPeerReadId;
             const isSelected = selectedIds.includes(m.id);
             const att = m.attachment;
-            const isImage = att && att.mime_type.startsWith('image/');
+            const isImage = att ? isImageAttachment(att.mime_type, att.file_name) : false;
+            const isPdf = att ? isPdfAttachment(att.mime_type, att.file_name) : false;
+            const isAudio = att ? isAudioAttachment(att.mime_type, att.file_name) : false;
 
             return (
               <div
                 key={m.id}
+                ref={(el) => {
+                  msgRefs.current[m.id] = el;
+                }}
                 onClick={() => {
                   if (selectMode) toggleSelected(m.id);
                 }}
-                className={`group flex items-end gap-2 ${
+                onTouchStart={(e: TouchEvent<HTMLDivElement>) => {
+                  if (selectMode || e.touches.length !== 1) return;
+                  touchSwipeRef.current = {
+                    msgId: m.id,
+                    startX: e.touches[0].clientX,
+                    startY: e.touches[0].clientY,
+                  };
+                }}
+                onTouchEnd={(e: TouchEvent<HTMLDivElement>) => {
+                  const s = touchSwipeRef.current;
+                  touchSwipeRef.current = null;
+                  if (!s || s.msgId !== m.id || e.changedTouches.length !== 1) return;
+                  const dx = e.changedTouches[0].clientX - s.startX;
+                  const dy = Math.abs(e.changedTouches[0].clientY - s.startY);
+                  if (dx > 58 && dy < 40) {
+                    startReplying(m);
+                  }
+                }}
+                className={`group flex items-end gap-2 transition-colors duration-300 ${
                   mine ? 'justify-end' : 'justify-start'
                 } ${selectMode ? 'cursor-pointer' : ''} ${
-                  isSelected ? 'bg-emerald-500/10 -mx-2 px-2 py-1 rounded-2xl' : ''
+                  isSelected
+                    ? 'bg-emerald-500/10 -mx-2 px-2 py-1 rounded-2xl'
+                    : highlightedId === m.id
+                      ? 'bg-[#00a884]/20 -mx-2 px-2 py-1 rounded-2xl'
+                      : ''
                 }`}
               >
                 {selectMode && (
@@ -454,6 +766,14 @@ export function ChatWindow({
                 {/* Hover Quick Actions (left of own message) */}
                 {!selectMode && mine && (
                   <div className="opacity-0 group-hover:opacity-100 focus-within:opacity-100 flex items-center gap-0.5 bg-white/95 dark:bg-slate-900/95 border border-slate-200 dark:border-slate-800 rounded-xl px-1 py-0.5 shadow-sm transition">
+                    <button
+                      type="button"
+                      onClick={() => startReplying(m)}
+                      title="Reply"
+                      className="p-1.5 text-slate-500 hover:text-emerald-600 dark:text-slate-400 dark:hover:text-emerald-400 cursor-pointer"
+                    >
+                      <Reply className="w-3.5 h-3.5" />
+                    </button>
                     {canEdit && (
                       <button
                         type="button"
@@ -497,16 +817,16 @@ export function ChatWindow({
                 )}
 
                 <div
-                  className={`max-w-[82%] sm:max-w-md rounded-2xl px-3.5 py-2.5 text-sm shadow-sm ${
+                  className={`max-w-[82%] sm:max-w-md rounded-xl px-3.5 py-2 text-sm shadow-sm ${
                     mine
-                      ? 'bg-emerald-600 dark:bg-emerald-700 text-white rounded-br-sm'
-                      : 'bg-white dark:bg-slate-800/95 text-slate-900 dark:text-slate-100 border border-slate-200 dark:border-slate-700/60 rounded-bl-sm'
+                      ? 'bg-[#d9fdd3] dark:bg-[#005c4b] text-[#111b21] dark:text-[#e9edef] rounded-br-sm'
+                      : 'bg-white dark:bg-[#202c33] text-[#111b21] dark:text-[#e9edef] border border-black/5 dark:border-white/5 rounded-bl-sm'
                   }`}
                 >
                   {m.forwarded_from_id && (
                     <div
                       className={`flex items-center gap-1 text-[10px] italic mb-1 ${
-                        mine ? 'text-emerald-100/90' : 'text-slate-400'
+                        mine ? 'text-[#54656f] dark:text-[#aebac1]' : 'text-[#667781] dark:text-[#8696a0]'
                       }`}
                     >
                       <CornerUpRight className="w-3 h-3" />
@@ -520,59 +840,103 @@ export function ChatWindow({
                     </p>
                   )}
 
-                  {att && isImage && (
-                    <a
-                      href={apiClient.getDocumentUrl(att.id)}
-                      target="_blank"
-                      rel="noreferrer"
+                  {m.reply_to && (
+                    <button
+                      type="button"
                       onClick={(e) => {
-                        if (selectMode) e.preventDefault();
+                        e.stopPropagation();
+                        scrollToMessage(m.reply_to!.id);
                       }}
-                      className="block mb-1.5 overflow-hidden rounded-xl border border-black/10 dark:border-white/10"
+                      className={`w-full text-left mb-1.5 px-2.5 py-1.5 rounded-lg border-l-4 border-[#00a884] text-xs transition cursor-pointer ${
+                        mine
+                          ? 'bg-black/5 hover:bg-black/10 dark:bg-black/25'
+                          : 'bg-[#f0f2f5] hover:bg-slate-200/70 dark:bg-black/25'
+                      }`}
+                    >
+                      <p className="font-semibold text-[11px] text-[#008069] dark:text-[#00a884] truncate">
+                        {m.reply_to.sender_name}
+                      </p>
+                      <p className="text-[11px] opacity-80 truncate">
+                        {m.reply_to.body ||
+                          (m.reply_to.type === 'audio'
+                            ? 'Voice note'
+                            : m.reply_to.attachment_name || 'Attachment')}
+                      </p>
+                    </button>
+                  )}
+
+                  {att && isAudio && (
+                    <VoiceNotePlayer src={apiClient.getDocumentUrl(att.id)} mine={mine} />
+                  )}
+
+                  {att && isImage && (
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        if (selectMode) return;
+                        e.stopPropagation();
+                        setPreviewMedia(att);
+                      }}
+                      className="block w-full mb-1.5 overflow-hidden rounded-xl border border-black/10 dark:border-white/10 cursor-zoom-in"
+                      title="Preview image"
                     >
                       <img
                         src={apiClient.getDocumentUrl(att.id)}
                         alt={att.file_name}
                         className="max-h-64 w-full object-cover"
                       />
-                    </a>
+                    </button>
                   )}
 
-                  {att && !isImage && (
-                    <a
-                      href={apiClient.getDocumentUrl(att.id, true)}
-                      target="_blank"
-                      rel="noreferrer"
+                  {att && !isImage && !isAudio && (
+                    <div
                       onClick={(e) => {
-                        if (selectMode) e.preventDefault();
+                        if (selectMode || !isPdf) return;
+                        e.stopPropagation();
+                        setPreviewMedia(att);
                       }}
                       className={`flex items-center gap-2.5 rounded-xl px-3 py-2 mb-1.5 border transition ${
+                        isPdf ? 'cursor-pointer' : ''
+                      } ${
                         mine
-                          ? 'bg-black/15 hover:bg-black/25 border-white/15'
-                          : 'bg-slate-50 hover:bg-slate-100 dark:bg-black/25 dark:hover:bg-black/35 border-slate-200 dark:border-white/10'
+                          ? 'bg-black/5 hover:bg-black/10 border-black/10 dark:bg-black/25 dark:hover:bg-black/35 dark:border-white/10'
+                          : 'bg-[#f0f2f5] hover:bg-slate-200/70 dark:bg-black/25 dark:hover:bg-black/35 border-slate-200 dark:border-white/10'
                       }`}
                     >
                       <FileText
                         className={`w-5 h-5 shrink-0 ${
-                          mine ? 'text-emerald-200' : 'text-emerald-600 dark:text-emerald-300'
+                          isPdf ? 'text-rose-600 dark:text-rose-400' : 'text-[#008069] dark:text-[#00a884]'
                         }`}
                       />
                       <div className="min-w-0 flex-1">
                         <p className="text-xs font-medium truncate">{att.file_name}</p>
                         <p
                           className={`text-[10px] ${
-                            mine ? 'text-emerald-100' : 'text-slate-500 dark:text-slate-300'
+                            mine ? 'text-[#667781] dark:text-[#aebac1]' : 'text-[#667781] dark:text-[#8696a0]'
                           }`}
                         >
                           {formatFileSize(att.size_bytes)}
+                          {isPdf ? ' · PDF · Tap to preview' : ''}
                         </p>
                       </div>
-                      <Download
-                        className={`w-4 h-4 shrink-0 ${
-                          mine ? 'text-white' : 'text-slate-500 dark:text-slate-200'
-                        }`}
-                      />
-                    </a>
+                      <a
+                        href={apiClient.getDocumentUrl(att.id, true)}
+                        target="_blank"
+                        rel="noreferrer"
+                        onClick={(e) => {
+                          if (selectMode) e.preventDefault();
+                          e.stopPropagation();
+                        }}
+                        title="Download file"
+                        className="p-1.5 rounded-lg hover:bg-black/10 dark:hover:bg-white/10"
+                      >
+                        <Download
+                          className={`w-4 h-4 shrink-0 ${
+                            mine ? 'text-[#54656f] dark:text-[#aebac1]' : 'text-[#54656f] dark:text-[#aebac1]'
+                          }`}
+                        />
+                      </a>
+                    </div>
                   )}
 
                   {m.body && (
@@ -586,15 +950,18 @@ export function ChatWindow({
                   )}
 
                   <div
-                    className={`mt-1 flex items-center justify-end gap-1.5 text-[10px] ${
-                      mine ? 'text-emerald-100/90' : 'text-slate-400 dark:text-slate-400'
+                    className={`mt-1 flex items-center justify-end gap-1 text-[10px] ${
+                      mine ? 'text-[#667781] dark:text-[#aebac1]' : 'text-[#667781] dark:text-[#8696a0]'
                     }`}
                   >
                     {m.edited_at && <span className="italic">edited</span>}
                     <span>{formatTime(m.created_at)}</span>
                     {mine && (
-                      <CheckCheck
-                        className={`w-3.5 h-3.5 ${isRead ? 'text-sky-200' : 'text-emerald-100/60'}`}
+                      <MessageReceipt
+                        message={m}
+                        conversation={conversation}
+                        currentUserId={currentUser.id}
+                        variant="bubble"
                       />
                     )}
                   </div>
@@ -603,6 +970,14 @@ export function ChatWindow({
                 {/* Hover Quick Actions (right of peer message) */}
                 {!selectMode && !mine && (
                   <div className="opacity-0 group-hover:opacity-100 focus-within:opacity-100 flex items-center gap-0.5 bg-white/95 dark:bg-slate-900/95 border border-slate-200 dark:border-slate-800 rounded-xl px-1 py-0.5 shadow-sm transition">
+                    <button
+                      type="button"
+                      onClick={() => startReplying(m)}
+                      title="Reply"
+                      className="p-1.5 text-slate-500 hover:text-emerald-600 dark:text-slate-400 dark:hover:text-emerald-400 cursor-pointer"
+                    >
+                      <Reply className="w-3.5 h-3.5" />
+                    </button>
                     <button
                       type="button"
                       onClick={() => onRequestForward([m.id])}
@@ -666,9 +1041,36 @@ export function ChatWindow({
           <div className="max-w-md">
             <LinkPreviewCard
               url={draftUrl}
+              allowEmbed={false}
               onDismiss={() => setDismissedDraftUrl(draftUrl)}
             />
           </div>
+        </div>
+      )}
+
+      {/* Reply banner */}
+      {replyingTo && (
+        <div className="px-4 py-2 bg-[#f0f2f5] dark:bg-[#202c33] border-t border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3 text-xs">
+          <div className="flex items-center gap-2 min-w-0 border-l-4 border-[#00a884] pl-2.5">
+            <div className="min-w-0">
+              <p className="font-semibold text-[#008069] dark:text-[#00a884]">
+                Replying to {replyingTo.sender_name}
+              </p>
+              <p className="text-[#667781] dark:text-[#8696a0] truncate">
+                {replyingTo.body ||
+                  (replyingTo.type === 'audio'
+                    ? 'Voice note'
+                    : replyingTo.attachment?.file_name || 'Attachment')}
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => setReplyingTo(null)}
+            className="p-1 text-slate-500 hover:text-slate-900 dark:hover:text-white cursor-pointer"
+          >
+            <X className="w-4 h-4" />
+          </button>
         </div>
       )}
 
@@ -695,90 +1097,264 @@ export function ChatWindow({
       )}
 
       {/* Composer */}
-      <form
-        onSubmit={handleSubmitComposer}
-        className="p-3 border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/95 flex items-center gap-2"
-      >
-        <input
-          ref={fileInputRef}
-          type="file"
-          className="hidden"
-          onChange={(e) => {
-            const file = e.target.files?.[0];
-            if (file) stageFileForConfirmation(file);
-            e.target.value = '';
-          }}
-        />
-        {!editingMsg && (
+      {conversation.type === 'group' && Boolean(conversation.only_admins_post) && !isGroupAdmin ? (
+        <div className="px-4 py-3 border-t border-slate-200 dark:border-slate-800 bg-[#f0f2f5] dark:bg-[#202c33] text-center text-xs font-medium text-[#667781] dark:text-[#8696a0]">
+          Only group admins can send messages in this group.
+        </div>
+      ) : recording ? (
+        <div className="px-3 py-2 border-t border-slate-200 dark:border-slate-800 bg-[#f0f2f5] dark:bg-[#202c33] flex items-center gap-3">
           <button
             type="button"
-            onClick={() => fileInputRef.current?.click()}
-            title="Attach Document or Image"
-            className="p-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 transition cursor-pointer"
+            onClick={() => stopVoiceRecording(true)}
+            title="Cancel Voice Note"
+            className="p-2.5 rounded-full bg-white dark:bg-[#2a3942] text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/50 cursor-pointer"
           >
-            <Paperclip className="w-4 h-4" />
+            <Trash2 className="w-4 h-4" />
           </button>
-        )}
-
-        <input
-          ref={inputRef}
-          type="text"
-          value={text}
-          onChange={(e) => handleTextChange(e.target.value)}
-          placeholder={editingMsg ? 'Update message text...' : 'Type a message or drop a document...'}
-          className="flex-1 rounded-xl bg-slate-100 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 px-3.5 py-2.5 text-sm text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-slate-500 focus:border-emerald-500 focus:outline-none"
-        />
-
-        <button
-          type="submit"
-          disabled={(editingMsg ? editingMsg.type === 'text' && !text.trim() : !text.trim()) || sending}
-          className="p-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 text-white transition cursor-pointer"
+          <div className="flex-1 flex items-center gap-2.5 rounded-full bg-white dark:bg-[#2a3942] px-4 py-2 text-sm">
+            <span className="h-2.5 w-2.5 rounded-full bg-rose-500 animate-pulse" />
+            <span className="font-semibold text-[#111b21] dark:text-[#e9edef]">
+              Recording {Math.floor(recordSecs / 60)}:{(recordSecs % 60).toString().padStart(2, '0')}
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={() => stopVoiceRecording(false)}
+            title="Send Voice Note"
+            className="p-2.5 rounded-full bg-[#00a884] hover:bg-[#008f72] text-white shadow-sm cursor-pointer"
+          >
+            <Send className="w-4 h-4" />
+          </button>
+        </div>
+      ) : (
+        <form
+          onSubmit={handleSubmitComposer}
+          className="px-3 py-2 border-t border-slate-200 dark:border-slate-800 bg-[#f0f2f5] dark:bg-[#202c33] flex items-center gap-2 shrink-0"
         >
-          {editingMsg ? <Check className="w-4 h-4" /> : <Send className="w-4 h-4" />}
-        </button>
-      </form>
+          <input
+            ref={fileInputRef}
+            type="file"
+            multiple
+            className="hidden"
+            onChange={(e) => {
+              if (e.target.files?.length) stageFilesForConfirmation(e.target.files);
+              e.target.value = '';
+            }}
+          />
+          <input
+            ref={cameraInputRef}
+            type="file"
+            accept="image/*"
+            capture="environment"
+            className="hidden"
+            onChange={(e) => {
+              if (e.target.files?.length) stageFilesForConfirmation(e.target.files);
+              e.target.value = '';
+            }}
+          />
 
-      {/* Confirm File Send Modal */}
-      {pendingFile && (
+          {!editingMsg && (
+            <div className="relative" ref={attachMenuRef}>
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setAttachMenuOpen((o) => !o);
+                }}
+                title="Attach"
+                className={`w-10 h-10 rounded-full flex items-center justify-center transition cursor-pointer ${
+                  attachMenuOpen
+                    ? 'bg-black/10 dark:bg-white/15 text-[#111b21] dark:text-white rotate-45'
+                    : 'text-[#54656f] dark:text-[#aebac1] hover:bg-black/5 dark:hover:bg-white/10'
+                }`}
+              >
+                <Plus className="w-5 h-5" />
+              </button>
+
+              {attachMenuOpen && (
+                <div
+                  onClick={(e) => e.stopPropagation()}
+                  className="absolute left-0 bottom-12 z-40 w-48 rounded-2xl border border-slate-200/90 dark:border-slate-700/80 bg-white dark:bg-[#233138] py-1.5 shadow-xl text-[13px] text-[#111b21] dark:text-[#e9edef]"
+                >
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAttachMenuOpen(false);
+                      fileInputRef.current?.click();
+                    }}
+                    className="w-full px-3.5 py-2.5 flex items-center gap-3 hover:bg-[#f5f6f6] dark:hover:bg-[#182229] cursor-pointer text-left"
+                  >
+                    <ImageIcon className="w-4 h-4 text-sky-500" />
+                    Photos &amp; videos
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAttachMenuOpen(false);
+                      fileInputRef.current?.click();
+                    }}
+                    className="w-full px-3.5 py-2.5 flex items-center gap-3 hover:bg-[#f5f6f6] dark:hover:bg-[#182229] cursor-pointer text-left"
+                  >
+                    <Paperclip className="w-4 h-4 text-violet-500" />
+                    Document / PDF
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAttachMenuOpen(false);
+                      cameraInputRef.current?.click();
+                    }}
+                    className="w-full px-3.5 py-2.5 flex items-center gap-3 hover:bg-[#f5f6f6] dark:hover:bg-[#182229] cursor-pointer text-left"
+                  >
+                    <Camera className="w-4 h-4 text-rose-500" />
+                    Camera
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
+
+          <div className="flex-1 flex items-center gap-1 rounded-full bg-white dark:bg-[#2a3942] border border-black/5 dark:border-white/5 px-3 py-1 shadow-xs focus-within:border-[#00a884]">
+            <input
+              ref={inputRef}
+              type="text"
+              value={text}
+              onChange={(e) => handleTextChange(e.target.value)}
+              placeholder={editingMsg ? 'Update message...' : 'Type a message'}
+              className="flex-1 bg-transparent px-1 py-1.5 text-sm text-[#111b21] dark:text-[#e9edef] placeholder-[#667781] dark:placeholder-[#8696a0] focus:outline-none"
+            />
+
+            {!editingMsg && (
+              <button
+                type="button"
+                onClick={() => cameraInputRef.current?.click()}
+                title="Direct Camera"
+                className="p-1.5 rounded-full hover:bg-slate-100 dark:hover:bg-[#374248] text-[#54656f] dark:text-[#aebac1] transition cursor-pointer"
+              >
+                <Camera className="w-[18px] h-[18px]" />
+              </button>
+            )}
+          </div>
+
+          {!editingMsg && !text.trim() ? (
+            <button
+              type="button"
+              onClick={() => void startVoiceRecording()}
+              title="Record Voice Note"
+              className="w-10 h-10 rounded-full bg-[#00a884] hover:bg-[#008f72] text-white shadow-sm flex items-center justify-center transition cursor-pointer shrink-0"
+            >
+              <Mic className="w-[18px] h-[18px]" />
+            </button>
+          ) : (
+            <button
+              type="submit"
+              disabled={(editingMsg ? editingMsg.type === 'text' && !text.trim() : !text.trim()) || sending}
+              className="w-10 h-10 rounded-full bg-[#00a884] hover:bg-[#008f72] disabled:opacity-40 text-white shadow-sm flex items-center justify-center transition cursor-pointer shrink-0"
+            >
+              {editingMsg ? <Check className="w-[18px] h-[18px]" /> : <Send className="w-[18px] h-[18px]" />}
+            </button>
+          )}
+        </form>
+      )}
+
+      {confirmDeleteChat && (
+        <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
+          <div className="w-full max-w-sm rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 shadow-2xl space-y-3">
+            <h3 className="text-base font-bold text-slate-900 dark:text-white">
+              Delete &ldquo;{title}&rdquo;?
+            </h3>
+            <p className="text-xs text-slate-500 dark:text-slate-400">
+              {conversation.type === 'broadcast'
+                ? 'This broadcast list will be deleted. Sent 1-to-1 messages remain in chats.'
+                : 'This clears and removes this chat from your list.'}
+            </p>
+            <div className="flex justify-end gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setConfirmDeleteChat(false)}
+                className="px-3.5 py-1.5 rounded-xl border border-slate-300 dark:border-slate-700 text-xs font-semibold cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setConfirmDeleteChat(false);
+                  onDeleteConversation(conversation.id);
+                }}
+                className="px-3.5 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-xs font-semibold text-white cursor-pointer"
+              >
+                Delete
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Confirm Multi-File Send Modal */}
+      {pendingFiles.length > 0 && (
         <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-[2px] flex items-center justify-center p-4">
           <form
-            onSubmit={confirmAndSendFile}
+            onSubmit={confirmAndSendFiles}
             className="w-full max-w-md rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 shadow-2xl space-y-4"
           >
             <div className="flex items-center justify-between">
               <h3 className="text-base font-semibold text-slate-900 dark:text-white">
-                Send File to {title}?
+                Send {pendingFiles.length} {pendingFiles.length === 1 ? 'File' : 'Files'} to {title}?
               </h3>
               <button
                 type="button"
-                onClick={cancelPendingFile}
+                onClick={cancelPendingFiles}
                 className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-800 cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
-            {pendingFile.previewUrl ? (
-              <div className="overflow-hidden rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950">
-                <img
-                  src={pendingFile.previewUrl}
-                  alt={pendingFile.file.name}
-                  className="max-h-60 w-full object-contain"
-                />
-              </div>
-            ) : (
-              <div className="flex items-center gap-3 p-3.5 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800">
-                <FileText className="w-7 h-7 text-emerald-600 dark:text-emerald-400 shrink-0" />
-                <div className="min-w-0 flex-1">
-                  <p className="text-sm font-medium text-slate-900 dark:text-white truncate">
-                    {pendingFile.file.name}
-                  </p>
-                  <p className="text-xs text-slate-500 dark:text-slate-400">
-                    {formatFileSize(pendingFile.file.size)}
-                  </p>
-                </div>
-              </div>
-            )}
+            <div className="max-h-64 overflow-y-auto space-y-2.5 pr-1">
+              {pendingFiles.map((item) => {
+                const isImg = isImageAttachment(item.file.type, item.file.name);
+                const isPdf = isPdfAttachment(item.file.type, item.file.name);
+                return (
+                  <div
+                    key={item.id}
+                    className="relative rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 overflow-hidden"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => removePendingFile(item.id)}
+                      title="Remove"
+                      className="absolute top-1.5 right-1.5 z-10 p-1 rounded-full bg-black/60 text-white hover:bg-black/80 cursor-pointer"
+                    >
+                      <X className="w-3 h-3" />
+                    </button>
+                    {item.previewUrl && isImg ? (
+                      <img
+                        src={item.previewUrl}
+                        alt={item.file.name}
+                        className="max-h-40 w-full object-contain bg-black/5"
+                      />
+                    ) : (
+                      <div className="flex items-center gap-3 p-3 pr-9">
+                        <FileText
+                          className={`w-6 h-6 shrink-0 ${
+                            isPdf ? 'text-rose-500' : 'text-emerald-600 dark:text-emerald-400'
+                          }`}
+                        />
+                        <div className="min-w-0 flex-1">
+                          <p className="text-xs font-medium text-slate-900 dark:text-white truncate">
+                            {item.file.name}
+                          </p>
+                          <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                            {formatFileSize(item.file.size)}
+                          </p>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
 
             <div>
               <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">
@@ -787,29 +1363,36 @@ export function ChatWindow({
               <input
                 type="text"
                 autoFocus
-                value={pendingFile.caption}
-                onChange={(e) =>
-                  setPendingFile((prev) => (prev ? { ...prev, caption: e.target.value } : null))
-                }
-                placeholder="Add a note about this file..."
+                value={pendingCaption}
+                onChange={(e) => setPendingCaption(e.target.value)}
+                placeholder="Add a note..."
                 className="w-full rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 px-3 py-2 text-sm text-slate-900 dark:text-white focus:border-emerald-500 focus:outline-none"
               />
             </div>
 
-            <div className="flex justify-end gap-2">
+            <div className="flex items-center justify-between gap-2">
               <button
                 type="button"
-                onClick={cancelPendingFile}
-                className="px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-600 dark:text-slate-300 cursor-pointer"
+                onClick={() => fileInputRef.current?.click()}
+                className="px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-600 dark:text-slate-300 cursor-pointer"
               >
-                Cancel
+                + Add More
               </button>
-              <button
-                type="submit"
-                className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-xs font-semibold text-white flex items-center gap-1.5 cursor-pointer"
-              >
-                <Send className="w-3.5 h-3.5" /> Send File
-              </button>
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  onClick={cancelPendingFiles}
+                  className="px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-600 dark:text-slate-300 cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className="px-4 py-2 rounded-xl bg-[#00a884] hover:bg-[#008f72] text-xs font-semibold text-white flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Send className="w-3.5 h-3.5" /> Send ({pendingFiles.length})
+                </button>
+              </div>
             </div>
           </form>
         </div>
@@ -858,6 +1441,8 @@ export function ChatWindow({
           </div>
         </div>
       )}
+      {/* Image & PDF Lightbox Preview */}
+      <MediaPreviewModal item={previewMedia} onClose={() => setPreviewMedia(null)} />
     </section>
   );
 }

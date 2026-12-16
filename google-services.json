@@ -1,0 +1,29 @@
+{
+    "project_info": {
+        "project_number": "1069368878742",
+        "project_id": "samvad-f9b49",
+        "storage_bucket": "samvad-f9b49.firebasestorage.app"
+    },
+    "client": [
+        {
+            "client_info": {
+                "mobilesdk_app_id": "1:1069368878742:android:8daa2fc5f58c97453944b7",
+                "android_client_info": {
+                    "package_name": "com.offerplant.app"
+                }
+            },
+            "oauth_client": [],
+            "api_key": [
+                {
+                    "current_key": "AIzaSyD3LVw66W0hvBCMiJMtjhQ0pG3P7fpvhw8"
+                }
+            ],
+            "services": {
+                "appinvite_service": {
+                    "other_platform_oauth_client": []
+                }
+            }
+        }
+    ],
+    "configuration_version": "1"
+}

@@ -8,6 +8,9 @@ import type {
   LinkPreview,
   Message,
   MessageType,
+  StatusItem,
+  StatusType,
+  StatusViewer,
   UploadFileInput,
   User,
   VaultDocument,
@@ -89,7 +92,13 @@ export class FuntimeClient {
 
   // ---- Auth & Users ----
 
-  register(input: { username: string; display_name: string; email: string; password: string }): Promise<AuthResponse> {
+  register(input: {
+    display_name: string;
+    mobile: string;
+    password: string;
+    username?: string;
+    email?: string;
+  }): Promise<AuthResponse> {
     return this.request<AuthResponse>('/v1/auth/register', {
       method: 'POST',
       body: JSON.stringify(input),
@@ -108,7 +117,13 @@ export class FuntimeClient {
     return data.user;
   }
 
-  async updateProfile(input: { display_name?: string; avatar_url?: string }): Promise<User> {
+  async updateProfile(input: {
+    display_name?: string;
+    username?: string;
+    email?: string;
+    mobile?: string;
+    avatar_url?: string;
+  }): Promise<User> {
     const data = await this.request<{ user: User }>('/v1/me', {
       method: 'PATCH',
       body: JSON.stringify(input),
@@ -123,9 +138,17 @@ export class FuntimeClient {
     });
   }
 
-  async searchUsers(q = ''): Promise<User[]> {
-    const data = await this.request<{ users: User[] }>(`/v1/users?q=${encodeURIComponent(q)}`);
+  async searchUsers(q = '', opts?: { exact?: boolean }): Promise<User[]> {
+    const exactParam = opts?.exact ? '&exact=1' : '';
+    const data = await this.request<{ users: User[] }>(
+      `/v1/users?q=${encodeURIComponent(q)}${exactParam}`,
+    );
     return data.users;
+  }
+
+  async listContacts(): Promise<User[]> {
+    const data = await this.request<{ contacts: User[] }>('/v1/contacts');
+    return data.contacts;
   }
 
   // ---- Conversations ----
@@ -151,9 +174,53 @@ export class FuntimeClient {
     return data.conversation;
   }
 
+  async createBroadcast(input: { title: string; recipient_ids: number[] }): Promise<Conversation> {
+    const data = await this.request<{ conversation: Conversation }>('/v1/conversations/broadcast', {
+      method: 'POST',
+      body: JSON.stringify(input),
+    });
+    return data.conversation;
+  }
+
   async getConversation(id: number): Promise<Conversation> {
     const data = await this.request<{ conversation: Conversation }>(`/v1/conversations/${id}`);
     return data.conversation;
+  }
+
+  async updateConversation(
+    convId: number,
+    input: { title?: string; description?: string; avatar_url?: string; only_admins_post?: boolean },
+  ): Promise<Conversation> {
+    const data = await this.request<{ conversation: Conversation }>(`/v1/conversations/${convId}`, {
+      method: 'PATCH',
+      body: JSON.stringify(input),
+    });
+    return data.conversation;
+  }
+
+  async uploadConversationAvatar(convId: number, file: UploadFileInput, fileName?: string): Promise<Conversation> {
+    const form = new FormData();
+    if ('uri' in file) {
+      form.append('file', file as unknown as Blob);
+    } else {
+      form.append('file', file, fileName ?? (file instanceof File ? file.name : 'group-icon.jpg'));
+    }
+    const data = await this.request<{ conversation: Conversation }>(`/v1/conversations/${convId}/avatar`, {
+      method: 'POST',
+      body: form,
+    });
+    return data.conversation;
+  }
+
+  async pinConversation(convId: number, pinned: boolean): Promise<void> {
+    await this.request(`/v1/conversations/${convId}/pin`, {
+      method: 'POST',
+      body: JSON.stringify({ pinned }),
+    });
+  }
+
+  async deleteConversation(convId: number): Promise<void> {
+    await this.request(`/v1/conversations/${convId}`, { method: 'DELETE' });
   }
 
   async addGroupMember(convId: number, userId: number): Promise<Conversation> {
@@ -164,8 +231,78 @@ export class FuntimeClient {
     return data.conversation;
   }
 
+  async updateGroupMemberRole(convId: number, userId: number, role: 'admin' | 'member'): Promise<Conversation> {
+    const data = await this.request<{ conversation: Conversation }>(
+      `/v1/conversations/${convId}/members/${userId}`,
+      {
+        method: 'PATCH',
+        body: JSON.stringify({ role }),
+      },
+    );
+    return data.conversation;
+  }
+
   async removeGroupMember(convId: number, userId: number): Promise<void> {
     await this.request(`/v1/conversations/${convId}/members/${userId}`, { method: 'DELETE' });
+  }
+
+  // ---- 24h Statuses ----
+
+  async listStatuses(): Promise<StatusItem[]> {
+    const data = await this.request<{ statuses: StatusItem[] }>('/v1/statuses');
+    return data.statuses;
+  }
+
+  async createStatus(input: {
+    type?: StatusType;
+    text_body?: string;
+    link_url?: string;
+    bg_color?: string;
+  }): Promise<StatusItem> {
+    const data = await this.request<{ status: StatusItem }>('/v1/statuses', {
+      method: 'POST',
+      body: JSON.stringify(input),
+    });
+    return data.status;
+  }
+
+  async uploadStatusMedia(input: {
+    file: UploadFileInput;
+    fileName?: string;
+    text_body?: string;
+    link_url?: string;
+    bg_color?: string;
+  }): Promise<StatusItem> {
+    const form = new FormData();
+    if ('uri' in input.file) {
+      form.append('file', input.file as unknown as Blob);
+    } else {
+      form.append('file', input.file, input.fileName ?? (input.file instanceof File ? input.file.name : 'status.jpg'));
+    }
+    if (input.text_body) form.append('text_body', input.text_body);
+    if (input.link_url) form.append('link_url', input.link_url);
+    if (input.bg_color) form.append('bg_color', input.bg_color);
+    const data = await this.request<{ status: StatusItem }>('/v1/statuses/media', {
+      method: 'POST',
+      body: form,
+    });
+    return data.status;
+  }
+
+  async viewStatus(statusId: number): Promise<number> {
+    const data = await this.request<{ view_count: number }>(`/v1/statuses/${statusId}/view`, {
+      method: 'POST',
+    });
+    return data.view_count;
+  }
+
+  async getStatusViewers(statusId: number): Promise<StatusViewer[]> {
+    const data = await this.request<{ viewers: StatusViewer[] }>(`/v1/statuses/${statusId}/views`);
+    return data.viewers;
+  }
+
+  async deleteStatus(statusId: number): Promise<void> {
+    await this.request(`/v1/statuses/${statusId}`, { method: 'DELETE' });
   }
 
   // ---- Messages ----
@@ -250,6 +387,7 @@ export class FuntimeClient {
       fileName?: string;
       conversationId?: number;
       body?: string;
+      replyToId?: number;
       clientMsgId?: string;
     },
     onProgress?: (percent: number) => void,
@@ -263,6 +401,7 @@ export class FuntimeClient {
       }
       if (input.conversationId) form.append('conversation_id', String(input.conversationId));
       if (input.body) form.append('body', input.body);
+      if (input.replyToId) form.append('reply_to_id', String(input.replyToId));
       if (input.clientMsgId) form.append('client_msg_id', input.clientMsgId);
 
       const xhr = new XMLHttpRequest();

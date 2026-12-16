@@ -2,14 +2,12 @@
 node_modules/
 dist/
 build/
+.gradle/
+.kotlin/
 .expo/
 *.exe
 *.log
-
-# Environment & secrets
-.env
-backend/.env
-*.local
+apps/android/local.properties
 
 # Uploaded local storage files
 backend/storage_data/

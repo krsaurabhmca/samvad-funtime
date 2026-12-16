@@ -11,8 +11,6 @@
     "backend:test": "cd backend && go test -v ./...",
     "web:dev": "npm --workspace=@funtime/web run dev",
     "web:build": "npm --workspace=@funtime/web run build",
-    "mobile:start": "npm --workspace=@funtime/mobile run start",
-    "mobile:android": "npm --workspace=@funtime/mobile run android",
-    "typecheck": "npm --workspace=@funtime/shared run typecheck && npm --workspace=@funtime/mobile run typecheck && npm --workspace=@funtime/web run build"
+    "typecheck": "npm --workspace=@funtime/shared run typecheck && npm --workspace=@funtime/web run build"
   }
 }

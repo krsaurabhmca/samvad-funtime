@@ -1,37 +1,99 @@
-# Funtime
+# Samvad (Funtime) — Messaging & Document Vault Platform
 
-Simple, fast chat and document-sharing platform (**1-to-1**, **Group Chats**, **Real-time WebSockets**, **Per-Chat Documents Vault**, **API Keys & Webhooks**) built with **Go + MySQL 8.4 + React + React Native (Expo)**.
+WhatsApp-style **1-to-1 Chat**, **Group Chats** (admin controls, group icons, admin-only posting, no phone number exposure), **Broadcast Lists** (1-to-1 fan-out), **24h Statuses** (text, link, image + view counts & viewers), **Voice Notes**, **Multi-File Uploads**, **Swipe-to-Reply**, **Pin/Delete Chat by Swipe**, **Per-Chat Files Vault**, **Real-time WebSockets**, **FCM Push Notifications**, and **API Keys / Webhooks**.
 
-## Structure
+---
 
-- `backend/` — Go REST API, WebSocket hub, MySQL 8.4 migrations, SHA-256 deduplicated document storage, API keys & webhooks
+## Project Structure
+
+- `backend/` — Go REST API, WebSocket hub, MySQL migrations (`001`–`005`), SHA-256 deduplicated document storage, status/broadcast services, and developer API/webhooks
 - `packages/shared/` — Shared TypeScript types, `FuntimeClient`, `FuntimeSocket`, and formatting helpers
-- `apps/web/` — React + Vite + Tailwind Web app
-- `apps/mobile/` — React Native (Expo) Android app
+- `apps/web/` — React + Vite + Tailwind CSS WhatsApp-style Web App
+- `apps/android/` — Native Kotlin + Jetpack Compose Android App (**Samvad**, `com.offerplant.app`)
 
-## Quick Start
+---
 
-### 1. Start MySQL & Go Backend
-1. Start **MySQL 8.4** (e.g. in Laragon).
-2. Verify `backend/.env` (default uses `root` with empty password on `127.0.0.1:3306`; database `funtime` is auto-created).
-3. Run:
-   ```powershell
-   cd d:\laragon\www\funtime\backend
-   go run ./cmd/server
-   ```
-   - Health check: `http://localhost:8080/health`
-   - Swagger API Docs: `http://localhost:8080/docs`
+## Important Environment, Server & Secret Configuration
 
-### 2. Start React Web App
+### 1. Live URLs & Ports
+- **Live API Domain:** `https://api.offerplant.com`
+- **Live Web Frontend:** `https://chat.offerplant.com`
+- **Backend HTTP Port:** `8090` (aaPanel Nginx reverse proxy forwards `https://api.offerplant.com` -> `http://127.0.0.1:8090`)
+- **Health Check:** `https://api.offerplant.com/health` (`http://127.0.0.1:8090/health`)
+- **API Docs:** `https://api.offerplant.com/docs`
+
+### 2. MySQL Database & Backend `.env` (`backend/.env`)
+```env
+APP_PORT=8090
+APP_ENV=production
+
+DB_DSN=op_chat:@Chat_2001@tcp(127.0.0.1:3306)/op_chat?charset=utf8mb4&parseTime=True&loc=Local&multiStatements=true
+DB_AUTO_CREATE=false
+
+JWT_SECRET=funtime-dev-secret-change-in-production-32chars
+JWT_TTL_HOURS=168
+
+STORAGE_DIR=./storage_data
+MAX_UPLOAD_MB=50
+
+CORS_ALLOWED_ORIGINS=https://chat.offerplant.com,http://localhost:5173,http://localhost:3000,http://localhost:8081
+```
+*(In local dev, `backend/.env` has `APP_ENV=development` and `DB_AUTO_CREATE=true`. Embedded migrations `backend/internal/db/migrations/001`–`005` run automatically at startup.)*
+
+### 3. Web Frontend Production Env (`apps/web/.env.production.local`)
+```env
+VITE_API_URL=https://api.offerplant.com
+```
+
+### 4. Android Play Store & Signing Keystore (`apps/android/gradle.properties`)
+- **App Name:** `Samvad`
+- **Package / Application ID:** `com.offerplant.app`
+- **Version:** `versionCode = 7`, `versionName = "1.5.1"`
+- **SDK Levels:** `minSdk = 24`, `compileSdk = 36`, `targetSdk = 36`
+- **Keystore File:** `samvad.keystore` (copied in both repo root and `apps/android/app/samvad.keystore`)
+- **Keystore Alias:** `samvad`
+- **Store Password:** `Plant!2017`
+- **Key Password:** `Plant!2017`
+- **Certificate SHA-256:** `92:4E:B2:9B:7A:D4:21:CE:3F:B7:E2:D5:2D:1C:18:A9:16:DC:0A:B0:46:0E:BB:15:77:12:0B:73:5B:CF:6B:0A`
+- **Owner DN:** `CN=OfferPlant Technologies, OU=Offerplant, O=OfferPlant Technologies Pvt Ltd, L=Chapra, ST=Bihar, C=IN`
+
+### 5. Firebase Cloud Messaging (`google-services.json`)
+- **Firebase Project ID:** `samvad-f9b49`
+- **Project Number:** `1069368878742`
+- **Mobile SDK App ID:** `1:1069368878742:android:8daa2fc5f58c97453944b7`
+- **Package Name:** `com.offerplant.app`
+- Located at repo root (`google-services.json`) and `apps/android/app/google-services.json`.
+
+---
+
+## Build & Deployment Commands
+
+### Backend (Tests & Linux Server Binary)
 ```powershell
 cd d:\laragon\www\funtime
-npm run web:dev
-```
-Open `http://localhost:5173`.
+npm run backend:test
 
-### 3. Start React Native Android App (Expo)
+cd d:\laragon\www\funtime\backend
+$env:GOOS="linux"; $env:GOARCH="amd64"; $env:CGO_ENABLED="0"
+go build -o funtime-server ./cmd/server
+```
+On aaPanel server (`/www/wwwroot/funtime-api`):
+```bash
+chmod +x ./funtime-server
+```
+
+### Web Frontend (Typecheck, Build & Zip)
 ```powershell
 cd d:\laragon\www\funtime
-npm run mobile:android
+npm run typecheck
+npm run build --workspace=@funtime/web
+Compress-Archive -Path .\apps\web\dist\* -DestinationPath .\web-dist.zip -Force
 ```
-*(In the Android app login screen, `http://10.0.2.2:8080` connects to your PC from an Android Emulator; for a physical phone on Wi-Fi, enter your PC's LAN IP like `http://192.168.1.50:8080`.)*
+
+### Android App (Play Store `.aab` & Signed `.apk`)
+```powershell
+cd d:\laragon\www\funtime\apps\android
+& "$env:USERPROFILE\.gradle\wrapper\dists\gradle-8.11.1-bin\bpt9gzteqjrbo1mjrsomdt32c\gradle-8.11.1\bin\gradle.bat" bundleRelease assembleRelease
+```
+- **Play Store App Bundle:** `apps/android/app/build/outputs/bundle/release/app-release.aab`
+- **Signed Release APK:** `apps/android/app/build/outputs/apk/release/app-release.apk`

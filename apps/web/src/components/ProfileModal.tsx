@@ -21,6 +21,9 @@ export function ProfileModal({
   onClose,
 }: ProfileModalProps) {
   const [displayName, setDisplayName] = useState(user.display_name);
+  const [username, setUsername] = useState(user.username);
+  const [email, setEmail] = useState(user.email ?? '');
+  const [mobile, setMobile] = useState(user.mobile ?? '');
   const [savingProfile, setSavingProfile] = useState(false);
   const [uploadingAvatar, setUploadingAvatar] = useState(false);
 
@@ -34,12 +37,17 @@ export function ProfileModal({
 
   async function handleSaveProfile(e: FormEvent) {
     e.preventDefault();
-    if (!displayName.trim() || savingProfile) return;
+    if (!displayName.trim() || !username.trim() || savingProfile) return;
     setSavingProfile(true);
     setError(null);
     setNotice(null);
     try {
-      const updated = await apiClient.updateProfile({ display_name: displayName.trim() });
+      const updated = await apiClient.updateProfile({
+        display_name: displayName.trim(),
+        username: username.trim(),
+        email: email.trim(),
+        ...(mobile.trim() ? { mobile: mobile.trim() } : {}),
+      });
       onUserUpdated(updated);
       setNotice('Profile updated.');
     } catch (err) {
@@ -99,13 +107,13 @@ export function ProfileModal({
 
   return (
     <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
-      <div className="w-full max-w-md rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 shadow-2xl max-h-[90vh] overflow-y-auto">
+      <div className="w-full max-w-md rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111b21] p-5 shadow-2xl max-h-[90vh] overflow-y-auto">
         <div className="flex items-center justify-between mb-4">
-          <h3 className="text-base font-semibold text-slate-900 dark:text-white">My Profile</h3>
+          <h3 className="text-base font-semibold text-[#111b21] dark:text-[#e9edef]">My Profile</h3>
           <button
             type="button"
             onClick={onClose}
-            className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-800 cursor-pointer"
+            className="p-1.5 rounded-lg text-[#54656f] hover:bg-[#f0f2f5] dark:text-[#aebac1] dark:hover:bg-[#202c33] cursor-pointer"
           >
             <X className="w-4 h-4" />
           </button>
@@ -115,12 +123,16 @@ export function ProfileModal({
         <div className="flex items-center gap-4 pb-4 border-b border-slate-200 dark:border-slate-800">
           <Avatar label={user.display_name} avatarUrl={user.avatar_url} size="lg" />
           <div className="min-w-0 flex-1">
-            <p className="text-sm font-semibold text-slate-900 dark:text-white truncate">
+            <p className="text-sm font-semibold text-[#111b21] dark:text-[#e9edef] truncate">
               {user.display_name}
             </p>
-            <p className="text-xs text-slate-500 dark:text-slate-400 truncate">
-              @{user.username} · {user.email}
+            <p className="text-xs text-[#667781] dark:text-[#8696a0] truncate">
+              @{user.username}
+              {user.mobile ? ` · ${user.mobile}` : ''}
             </p>
+            {user.email && (
+              <p className="text-[11px] text-[#667781] dark:text-[#8696a0] truncate">{user.email}</p>
+            )}
             <div className="flex items-center gap-2 mt-2">
               <input
                 ref={fileRef}
@@ -137,7 +149,7 @@ export function ProfileModal({
                 type="button"
                 disabled={uploadingAvatar}
                 onClick={() => fileRef.current?.click()}
-                className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-xs font-medium text-white flex items-center gap-1 cursor-pointer"
+                className="px-2.5 py-1 rounded-lg bg-[#008069] hover:bg-[#017561] dark:bg-[#00a884] text-xs font-medium text-white flex items-center gap-1 cursor-pointer"
               >
                 <Camera className="w-3.5 h-3.5" />
                 {uploadingAvatar ? 'Uploading...' : 'Change Photo'}
@@ -158,17 +170,17 @@ export function ProfileModal({
         {/* Appearance */}
         <div className="py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
           <div>
-            <p className="text-xs font-semibold text-slate-800 dark:text-slate-200">Appearance</p>
-            <p className="text-[11px] text-slate-500 dark:text-slate-400">Switch between Light and Dark mode</p>
+            <p className="text-xs font-semibold text-[#111b21] dark:text-[#e9edef]">Appearance</p>
+            <p className="text-[11px] text-[#667781] dark:text-[#8696a0]">Switch between Light and Dark mode</p>
           </div>
-          <div className="flex rounded-xl bg-slate-100 dark:bg-slate-950 p-1 border border-slate-200 dark:border-slate-800">
+          <div className="flex rounded-xl bg-[#f0f2f5] dark:bg-[#202c33] p-1">
             <button
               type="button"
               onClick={() => onToggleTheme('light')}
               className={`px-2.5 py-1 rounded-lg text-xs font-medium flex items-center gap-1 cursor-pointer ${
                 theme === 'light'
-                  ? 'bg-white text-slate-900 shadow-sm'
-                  : 'text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white'
+                  ? 'bg-white text-[#111b21] shadow-sm'
+                  : 'text-[#667781] hover:text-[#111b21] dark:text-[#8696a0] dark:hover:text-white'
               }`}
             >
               <Sun className="w-3.5 h-3.5" /> Light
@@ -178,8 +190,8 @@ export function ProfileModal({
               onClick={() => onToggleTheme('dark')}
               className={`px-2.5 py-1 rounded-lg text-xs font-medium flex items-center gap-1 cursor-pointer ${
                 theme === 'dark'
-                  ? 'bg-slate-800 text-white shadow-sm'
-                  : 'text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white'
+                  ? 'bg-[#0b141a] text-white shadow-sm'
+                  : 'text-[#667781] hover:text-[#111b21] dark:text-[#8696a0] dark:hover:text-white'
               }`}
             >
               <Moon className="w-3.5 h-3.5" /> Dark
@@ -187,40 +199,81 @@ export function ProfileModal({
           </div>
         </div>
 
-        {/* Display Name Form */}
+        {/* Profile Fields (Name, Username, Email, Mobile) */}
         <form onSubmit={handleSaveProfile} className="py-4 border-b border-slate-200 dark:border-slate-800 space-y-2.5">
-          <label className="block text-xs font-semibold text-slate-800 dark:text-slate-200">
-            Display Name
-          </label>
-          <div className="flex gap-2">
+          <div>
+            <label className="block text-xs font-semibold text-[#3b4a54] dark:text-[#d1d7db] mb-1">
+              Name
+            </label>
             <input
               type="text"
               required
               maxLength={80}
               value={displayName}
               onChange={(e) => setDisplayName(e.target.value)}
-              className="flex-1 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2 text-sm text-slate-900 dark:text-white focus:border-emerald-500 focus:outline-none"
+              className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-[#f0f2f5] dark:bg-[#202c33] px-3 py-2 text-sm text-[#111b21] dark:text-[#e9edef] focus:border-[#00a884] focus:outline-none"
             />
-            <button
-              type="submit"
-              disabled={savingProfile}
-              className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-xs font-semibold text-white cursor-pointer"
-            >
-              {savingProfile ? 'Saving...' : 'Save'}
-            </button>
           </div>
+
+          <div>
+            <label className="block text-xs font-semibold text-[#3b4a54] dark:text-[#d1d7db] mb-1">
+              Username
+            </label>
+            <input
+              type="text"
+              required
+              value={username}
+              onChange={(e) => setUsername(e.target.value)}
+              placeholder="alice_dev"
+              className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-[#f0f2f5] dark:bg-[#202c33] px-3 py-2 text-sm text-[#111b21] dark:text-[#e9edef] focus:border-[#00a884] focus:outline-none"
+            />
+          </div>
+
+          <div>
+            <label className="block text-xs font-semibold text-[#3b4a54] dark:text-[#d1d7db] mb-1">
+              Email (Optional)
+            </label>
+            <input
+              type="email"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              placeholder="alice@example.com"
+              className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-[#f0f2f5] dark:bg-[#202c33] px-3 py-2 text-sm text-[#111b21] dark:text-[#e9edef] focus:border-[#00a884] focus:outline-none"
+            />
+          </div>
+
+          <div>
+            <label className="block text-xs font-semibold text-[#3b4a54] dark:text-[#d1d7db] mb-1">
+              Mobile Number
+            </label>
+            <input
+              type="tel"
+              value={mobile}
+              onChange={(e) => setMobile(e.target.value)}
+              placeholder="+91 9876543210"
+              className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-[#f0f2f5] dark:bg-[#202c33] px-3 py-2 text-sm text-[#111b21] dark:text-[#e9edef] focus:border-[#00a884] focus:outline-none"
+            />
+          </div>
+
+          <button
+            type="submit"
+            disabled={savingProfile}
+            className="w-full py-2 rounded-xl bg-[#008069] hover:bg-[#017561] dark:bg-[#00a884] text-xs font-semibold text-white cursor-pointer"
+          >
+            {savingProfile ? 'Saving...' : 'Save Profile'}
+          </button>
         </form>
 
         {/* Change Password Form */}
         <form onSubmit={handleChangePassword} className="pt-4 space-y-2.5">
-          <p className="text-xs font-semibold text-slate-800 dark:text-slate-200">Change Password</p>
+          <p className="text-xs font-semibold text-[#3b4a54] dark:text-[#d1d7db]">Change Password</p>
           <input
             type="password"
             required
             value={currentPassword}
             onChange={(e) => setCurrentPassword(e.target.value)}
             placeholder="Current password"
-            className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2 text-sm text-slate-900 dark:text-white focus:border-emerald-500 focus:outline-none"
+            className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-[#f0f2f5] dark:bg-[#202c33] px-3 py-2 text-sm text-[#111b21] dark:text-[#e9edef] focus:border-[#00a884] focus:outline-none"
           />
           <input
             type="password"
@@ -229,12 +282,12 @@ export function ProfileModal({
             value={newPassword}
             onChange={(e) => setNewPassword(e.target.value)}
             placeholder="New password (min 6 chars)"
-            className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2 text-sm text-slate-900 dark:text-white focus:border-emerald-500 focus:outline-none"
+            className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-[#f0f2f5] dark:bg-[#202c33] px-3 py-2 text-sm text-[#111b21] dark:text-[#e9edef] focus:border-[#00a884] focus:outline-none"
           />
           <button
             type="submit"
             disabled={savingPassword}
-            className="w-full py-2 rounded-xl bg-slate-900 hover:bg-slate-800 dark:bg-slate-800 dark:hover:bg-slate-700 text-xs font-semibold text-white cursor-pointer"
+            className="w-full py-2 rounded-xl bg-[#54656f] hover:bg-[#3b4a54] dark:bg-[#202c33] dark:hover:bg-[#2a3942] text-xs font-semibold text-white cursor-pointer"
           >
             {savingPassword ? 'Updating...' : 'Update Password'}
           </button>

@@ -1,4 +1,39 @@
-import type { Conversation, Member } from './types';
+import type { Conversation, Member, Message } from './types';
+
+export type ReceiptStatus = 'sent' | 'delivered' | 'read';
+
+function isDeliveredToMember(member: Member, message: Message): boolean {
+  if (member.online) return true;
+  if (!member.last_seen_at) return false;
+  const seenMs = Date.parse(member.last_seen_at);
+  const msgMs = Date.parse(message.created_at);
+  return !Number.isNaN(seenMs) && !Number.isNaN(msgMs) && seenMs >= msgMs;
+}
+
+/** Computes sent / delivered / read status for an outgoing message. */
+export function getReceiptInfo(
+  message: Message,
+  conversation: Conversation,
+  currentUserId: number,
+): { status: ReceiptStatus; label: string } {
+  if (conversation.type === 'broadcast') {
+    return { status: 'sent', label: 'Sent to recipients' };
+  }
+  const peers = conversation.members.filter((m) => m.user_id !== currentUserId);
+  if (peers.length === 0) {
+    return { status: 'sent', label: 'Sent' };
+  }
+  const readCount = peers.filter((m) => m.last_read_message_id >= message.id).length;
+  if (readCount > 0) {
+    const label =
+      conversation.type === 'group' ? `Read by ${readCount} of ${peers.length}` : 'Read';
+    return { status: 'read', label };
+  }
+  if (peers.some((m) => isDeliveredToMember(m, message))) {
+    return { status: 'delivered', label: 'Delivered' };
+  }
+  return { status: 'sent', label: 'Sent' };
+}
 
 export function formatFileSize(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
@@ -25,8 +60,8 @@ export function getPeerMember(conv: Conversation, currentUserId: number): Member
 }
 
 export function getConversationTitle(conv: Conversation, currentUserId: number): string {
-  if (conv.type === 'group') {
-    return conv.title?.trim() || `Group #${conv.id}`;
+  if (conv.type === 'group' || conv.type === 'broadcast') {
+    return conv.title?.trim() || (conv.type === 'broadcast' ? `Broadcast #${conv.id}` : `Group #${conv.id}`);
   }
   const peer = getPeerMember(conv, currentUserId);
   return peer?.display_name || peer?.username || `Chat #${conv.id}`;
@@ -78,4 +113,49 @@ export function splitTextWithUrls(text: string): Array<{ text: string; isUrl: bo
     out.push({ text: text.slice(lastIdx), isUrl: false });
   }
   return out;
+}
+
+const YT_ID_RE = /^[a-zA-Z0-9_-]{11}$/;
+
+export function extractYouTubeId(rawUrl?: string | null): string | null {
+  if (!rawUrl) return null;
+  try {
+    const u = new URL(rawUrl.trim());
+    const host = u.hostname.toLowerCase().replace(/^www\./, '').replace(/^m\./, '');
+    const parts = u.pathname.split('/').filter(Boolean);
+    let id = '';
+    if (host === 'youtu.be') {
+      id = parts[0] ?? '';
+    } else if (host === 'youtube.com' || host === 'youtube-nocookie.com') {
+      id =
+        u.searchParams.get('v') ??
+        (['shorts', 'embed', 'live'].includes(parts[0] ?? '') ? (parts[1] ?? '') : '');
+    }
+    return YT_ID_RE.test(id) ? id : null;
+  } catch {
+    return null;
+  }
+}
+
+export function getYouTubeThumbnailUrl(videoId: string): string {
+  return `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`;
+}
+
+export function getYouTubeEmbedUrl(videoId: string): string {
+  return `https://www.youtube-nocookie.com/embed/${videoId}?autoplay=1&rel=0`;
+}
+
+export function isImageAttachment(mimeType?: string | null, fileName?: string | null): boolean {
+  if (mimeType && mimeType.toLowerCase().startsWith('image/')) return true;
+  return /\.(png|jpe?g|gif|webp|bmp|svg)$/i.test(fileName ?? '');
+}
+
+export function isPdfAttachment(mimeType?: string | null, fileName?: string | null): boolean {
+  if (mimeType && mimeType.toLowerCase() === 'application/pdf') return true;
+  return /\.pdf$/i.test(fileName ?? '');
+}
+
+export function isAudioAttachment(mimeType?: string | null, fileName?: string | null): boolean {
+  if (mimeType && mimeType.toLowerCase().startsWith('audio/')) return true;
+  return /\.(m4a|mp3|ogg|oga|opus|wav|webm|aac)$/i.test(fileName ?? '');
 }

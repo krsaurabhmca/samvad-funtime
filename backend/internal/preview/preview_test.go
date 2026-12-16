@@ -49,3 +49,19 @@ func TestExtractMetadata(t *testing.T) {
 		t.Fatalf("unexpected site/domain: %+v", p)
 	}
 }
+
+func TestExtractYouTubeID(t *testing.T) {
+	cases := map[string]string{
+		"https://www.youtube.com/watch?v=dQw4w9WgXcQ":         "dQw4w9WgXcQ",
+		"https://youtu.be/dQw4w9WgXcQ?t=12":                   "dQw4w9WgXcQ",
+		"https://youtube.com/shorts/dQw4w9WgXcQ":              "dQw4w9WgXcQ",
+		"https://m.youtube.com/watch?v=dQw4w9WgXcQ&list=PL1":  "dQw4w9WgXcQ",
+		"https://www.youtube.com/embed/dQw4w9WgXcQ":           "dQw4w9WgXcQ",
+		"https://example.com/watch?v=dQw4w9WgXcQ":             "",
+	}
+	for input, want := range cases {
+		if got := extractYouTubeID(input); got != want {
+			t.Fatalf("extractYouTubeID(%q) = %q, want %q", input, got, want)
+		}
+	}
+}

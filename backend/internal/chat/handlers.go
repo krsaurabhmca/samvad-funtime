@@ -30,6 +30,26 @@ type createGroupReq struct {
 	MemberIDs   []uint64 `json:"member_ids"`
 }
 
+type createBroadcastReq struct {
+	Title        string   `json:"title"`
+	RecipientIDs []uint64 `json:"recipient_ids"`
+}
+
+type updateConversationReq struct {
+	Title          *string `json:"title"`
+	Description    *string `json:"description"`
+	AvatarURL      *string `json:"avatar_url"`
+	OnlyAdminsPost *bool   `json:"only_admins_post"`
+}
+
+type memberRoleReq struct {
+	Role string `json:"role"`
+}
+
+type pinReq struct {
+	Pinned bool `json:"pinned"`
+}
+
 type memberReq struct {
 	UserID uint64 `json:"user_id"`
 }
@@ -108,6 +128,104 @@ func (h *Handlers) CreateGroup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	httpx.WriteJSON(w, http.StatusCreated, map[string]any{"conversation": conv})
+}
+
+// CreateBroadcast creates a new 1-to-1 broadcast list.
+func (h *Handlers) CreateBroadcast(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.FromContext(r.Context())
+	var req createBroadcastReq
+	if err := httpx.DecodeJSON(r, &req); err != nil {
+		httpx.WriteError(w, http.StatusBadRequest, "invalid JSON payload")
+		return
+	}
+	conv, err := h.svc.CreateBroadcast(r.Context(), p.UserID, req.Title, req.RecipientIDs)
+	if err != nil {
+		writeServiceErr(w, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusCreated, map[string]any{"conversation": conv})
+}
+
+// UpdateConversation updates group or broadcast settings (admin only).
+func (h *Handlers) UpdateConversation(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.FromContext(r.Context())
+	convID, err := httpx.ParseUintParam(r, "id")
+	if err != nil {
+		httpx.WriteError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	var req updateConversationReq
+	if err := httpx.DecodeJSON(r, &req); err != nil {
+		httpx.WriteError(w, http.StatusBadRequest, "invalid JSON payload")
+		return
+	}
+	conv, err := h.svc.UpdateGroupSettings(r.Context(), p.UserID, convID, req.Title, req.Description, req.AvatarURL, req.OnlyAdminsPost)
+	if err != nil {
+		writeServiceErr(w, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{"conversation": conv})
+}
+
+// UpdateGroupMemberRole promotes or demotes a group member.
+func (h *Handlers) UpdateGroupMemberRole(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.FromContext(r.Context())
+	convID, err := httpx.ParseUintParam(r, "id")
+	if err != nil {
+		httpx.WriteError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	targetID, err := httpx.ParseUintParam(r, "userId")
+	if err != nil {
+		httpx.WriteError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	var req memberRoleReq
+	if err := httpx.DecodeJSON(r, &req); err != nil {
+		httpx.WriteError(w, http.StatusBadRequest, "invalid JSON payload")
+		return
+	}
+	conv, err := h.svc.UpdateGroupMemberRole(r.Context(), p.UserID, convID, targetID, req.Role)
+	if err != nil {
+		writeServiceErr(w, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{"conversation": conv})
+}
+
+// PinConversation pins or unpins a conversation for the authenticated user.
+func (h *Handlers) PinConversation(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.FromContext(r.Context())
+	convID, err := httpx.ParseUintParam(r, "id")
+	if err != nil {
+		httpx.WriteError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	var req pinReq
+	if err := httpx.DecodeJSON(r, &req); err != nil {
+		httpx.WriteError(w, http.StatusBadRequest, "invalid JSON payload")
+		return
+	}
+	if err := h.svc.PinConversation(r.Context(), p.UserID, convID, req.Pinned); err != nil {
+		writeServiceErr(w, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{"pinned": req.Pinned})
+}
+
+// DeleteConversation clears and hides a chat (or deletes an owned broadcast list).
+func (h *Handlers) DeleteConversation(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.FromContext(r.Context())
+	convID, err := httpx.ParseUintParam(r, "id")
+	if err != nil {
+		httpx.WriteError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if err := h.svc.DeleteConversationForUser(r.Context(), p.UserID, convID); err != nil {
+		writeServiceErr(w, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{"deleted": true})
 }
 
 // GetConversation returns a single conversation with members.

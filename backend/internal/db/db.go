@@ -4,10 +4,12 @@ import (
 	"context"
 	"database/sql"
 	"embed"
+	"errors"
 	"fmt"
 	"io/fs"
 	"regexp"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/go-sql-driver/mysql"
@@ -114,8 +116,18 @@ CREATE TABLE IF NOT EXISTS schema_migrations (
 		if err != nil {
 			return fmt.Errorf("read %s: %w", name, err)
 		}
-		if _, err := database.ExecContext(ctx, string(sqlBytes)); err != nil {
-			return fmt.Errorf("exec migration %s: %w", name, err)
+		for _, rawStmt := range strings.Split(string(sqlBytes), ";") {
+			stmt := strings.TrimSpace(rawStmt)
+			if stmt == "" {
+				continue
+			}
+			if _, err := database.ExecContext(ctx, stmt); err != nil {
+				var mysqlErr *mysql.MySQLError
+				if errors.As(err, &mysqlErr) && (mysqlErr.Number == 1050 || mysqlErr.Number == 1060 || mysqlErr.Number == 1061) {
+					continue
+				}
+				return fmt.Errorf("exec migration %s: %w", name, err)
+			}
 		}
 		if _, err := database.ExecContext(ctx, "INSERT INTO schema_migrations (version) VALUES (?)", name); err != nil {
 			return fmt.Errorf("record migration %s: %w", name, err)

@@ -1,4 +1,5 @@
 import type {
+  Conversation,
   Message,
   MessageDeletedPayload,
   PresencePayload,
@@ -19,6 +20,8 @@ type EventMap = {
   'typing.stop': TypingPayload;
   'user.online': PresencePayload;
   'user.offline': PresencePayload;
+  'conversation.updated': Conversation;
+  'conversation.removed': { conversation_id: number };
 };
 
 type Listener<K extends keyof EventMap> = (payload: EventMap[K]) => void;
@@ -145,6 +148,12 @@ export class FuntimeSocket {
             break;
           case 'user.offline':
             this.emit('user.offline', parsed.payload as PresencePayload);
+            break;
+          case 'conversation.updated':
+            this.emit('conversation.updated', parsed.payload as Conversation);
+            break;
+          case 'conversation.removed':
+            this.emit('conversation.removed', parsed.payload as { conversation_id: number });
             break;
         }
       } catch {

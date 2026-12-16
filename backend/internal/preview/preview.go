@@ -2,6 +2,7 @@ package preview
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"html"
 	"io"
@@ -118,6 +119,13 @@ func (h *Handler) GetPreview(w http.ResponseWriter, r *http.Request) {
 
 	if cached, ok := h.getCached(rawURL); ok {
 		httpx.WriteJSON(w, http.StatusOK, map[string]any{"preview": cached})
+		return
+	}
+
+	if ytID := extractYouTubeID(rawURL); ytID != "" {
+		p := h.fetchYouTubePreview(r.Context(), rawURL, ytID)
+		h.putCached(rawURL, p)
+		httpx.WriteJSON(w, http.StatusOK, map[string]any{"preview": p})
 		return
 	}
 
@@ -249,6 +257,84 @@ func ExtractMetadata(pageURL, rawHTML string) LinkPreview {
 		SiteName:    truncate(siteName, 60),
 		Domain:      domain,
 	}
+}
+
+var ytIDPattern = regexp.MustCompile(`^[a-zA-Z0-9_-]{11}$`)
+
+func extractYouTubeID(rawURL string) string {
+	u, err := url.Parse(strings.TrimSpace(rawURL))
+	if err != nil {
+		return ""
+	}
+	host := strings.TrimPrefix(strings.ToLower(u.Hostname()), "www.")
+	host = strings.TrimPrefix(host, "m.")
+	pathParts := strings.Split(strings.Trim(u.Path, "/"), "/")
+
+	var id string
+	switch host {
+	case "youtu.be":
+		if len(pathParts) > 0 {
+			id = pathParts[0]
+		}
+	case "youtube.com", "youtube-nocookie.com":
+		if v := u.Query().Get("v"); v != "" {
+			id = v
+		} else if len(pathParts) >= 2 && (pathParts[0] == "shorts" || pathParts[0] == "embed" || pathParts[0] == "live") {
+			id = pathParts[1]
+		}
+	}
+
+	if ytIDPattern.MatchString(id) {
+		return id
+	}
+	return ""
+}
+
+func (h *Handler) fetchYouTubePreview(ctx context.Context, rawURL, ytID string) LinkPreview {
+	fallback := LinkPreview{
+		URL:         rawURL,
+		Title:       "YouTube Video",
+		Description: "Watch on YouTube",
+		ImageURL:    "https://i.ytimg.com/vi/" + ytID + "/hqdefault.jpg",
+		SiteName:    "YouTube",
+		Domain:      "youtube.com",
+	}
+
+	oembedURL := "https://www.youtube.com/oembed?url=" + url.QueryEscape("https://www.youtube.com/watch?v="+ytID) + "&format=json"
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, oembedURL, nil)
+	if err != nil {
+		return fallback
+	}
+	req.Header.Set("User-Agent", "FuntimeLinkPreview/1.0")
+
+	resp, err := h.client.Do(req)
+	if err != nil || resp.StatusCode != http.StatusOK {
+		if resp != nil {
+			_ = resp.Body.Close()
+		}
+		return fallback
+	}
+	defer resp.Body.Close()
+
+	var oe struct {
+		Title        string `json:"title"`
+		AuthorName   string `json:"author_name"`
+		ThumbnailURL string `json:"thumbnail_url"`
+	}
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 64*1024)).Decode(&oe); err != nil {
+		return fallback
+	}
+
+	if t := strings.TrimSpace(oe.Title); t != "" {
+		fallback.Title = truncate(t, 140)
+	}
+	if a := strings.TrimSpace(oe.AuthorName); a != "" {
+		fallback.Description = truncate("By "+a, 220)
+	}
+	if thumb := strings.TrimSpace(oe.ThumbnailURL); thumb != "" {
+		fallback.ImageURL = thumb
+	}
+	return fallback
 }
 
 func firstNonEmpty(vals ...string) string {
