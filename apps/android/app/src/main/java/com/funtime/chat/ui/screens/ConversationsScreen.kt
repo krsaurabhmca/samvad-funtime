@@ -29,6 +29,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Chat
+import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.Campaign
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DarkMode
@@ -36,6 +37,7 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DonutLarge
 import androidx.compose.material.icons.filled.GroupAdd
 import androidx.compose.material.icons.filled.LightMode
+import androidx.compose.material.icons.filled.ManageAccounts
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PushPin
@@ -107,6 +109,8 @@ fun ConversationsScreen(
     onToggleTheme: (Boolean) -> Unit,
     onOpenProfile: () -> Unit,
     onOpenStatuses: () -> Unit,
+    onOpenAdminMembers: () -> Unit = {},
+    onLogout: () -> Unit = {},
     onPinConversation: (Long, Boolean) -> Unit,
     onDeleteConversation: (Long) -> Unit,
     onSelectConversation: (Conversation) -> Unit,
@@ -120,6 +124,8 @@ fun ConversationsScreen(
     var modalMode by remember { mutableStateOf<String?>(null) }
     var confirmDeleteConv by remember { mutableStateOf<Conversation?>(null) }
     var actionConv by remember { mutableStateOf<Conversation?>(null) }
+    val isMember = currentUser.role == "member"
+    val isAdmin = currentUser.role == "admin"
 
     val filtered = remember(conversations, search, kindFilter, currentUser.id) {
         val q = search.trim().lowercase()
@@ -142,126 +148,130 @@ fun ConversationsScreen(
             .statusBarsPadding()
             .bottomImeAndNavPadding(),
         floatingActionButton = {
-            FloatingActionButton(
-                onClick = { modalMode = "direct" },
-                containerColor = c.headerAccent,
-                contentColor = Color.White,
-                shape = RoundedCornerShape(16.dp)
-            ) {
-                Icon(Icons.AutoMirrored.Filled.Chat, contentDescription = "Start 1-to-1 Chat")
+            if (!isMember) {
+                FloatingActionButton(
+                    onClick = { modalMode = "direct" },
+                    containerColor = c.headerAccent,
+                    contentColor = Color.White,
+                    shape = RoundedCornerShape(16.dp)
+                ) {
+                    Icon(Icons.AutoMirrored.Filled.Chat, contentDescription = "Start 1-to-1 Chat")
+                }
             }
         },
         bottomBar = {
-            Surface(
-                color = c.card,
-                shadowElevation = 6.dp
-            ) {
-                Column(modifier = Modifier.fillMaxWidth()) {
-                    HorizontalDivider(thickness = 0.6.dp, color = c.border)
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(64.dp)
-                            .padding(horizontal = 12.dp),
-                        horizontalArrangement = Arrangement.SpaceEvenly,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        // Tab 1: Chats (Active)
-                        Column(
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.Center,
+            if (!isMember) {
+                Surface(
+                    color = c.card,
+                    shadowElevation = 6.dp
+                ) {
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        HorizontalDivider(thickness = 0.6.dp, color = c.border)
+                        Row(
                             modifier = Modifier
-                                .weight(1f)
-                                .clickable { kindFilter = "all" }
-                                .padding(vertical = 4.dp)
+                                .fillMaxWidth()
+                                .height(64.dp)
+                                .padding(horizontal = 12.dp),
+                            horizontalArrangement = Arrangement.SpaceEvenly,
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Box(contentAlignment = Alignment.TopEnd) {
+                            // Tab 1: Chats (Active)
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.Center,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clickable { kindFilter = "all" }
+                                    .padding(vertical = 4.dp)
+                            ) {
+                                Box(contentAlignment = Alignment.TopEnd) {
+                                    Box(
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(16.dp))
+                                            .background(c.accentSoft)
+                                            .padding(horizontal = 18.dp, vertical = 4.dp),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            Icons.AutoMirrored.Filled.Chat,
+                                            contentDescription = "Chats",
+                                            tint = c.accent,
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                    }
+                                    if (totalUnread > 0) {
+                                        Box(
+                                            modifier = Modifier
+                                                .offset(x = 2.dp, y = (-2).dp)
+                                                .clip(CircleShape)
+                                                .background(c.unreadBadge)
+                                                .padding(horizontal = 5.dp, vertical = 1.dp),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Text(
+                                                text = if (totalUnread > 99) "99+" else totalUnread.toString(),
+                                                color = if (c.isDark) Color(0xFF111B21) else Color.White,
+                                                fontSize = 9.sp,
+                                                fontWeight = FontWeight.Bold
+                                            )
+                                        }
+                                    }
+                                }
+                                Spacer(Modifier.height(2.dp))
+                                Text("Chats", color = c.accent, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                            }
+
+                            // Tab 2: Updates (Status)
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.Center,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clickable { onOpenStatuses() }
+                                    .padding(vertical = 4.dp)
+                            ) {
                                 Box(
                                     modifier = Modifier
                                         .clip(RoundedCornerShape(16.dp))
-                                        .background(c.accentSoft)
                                         .padding(horizontal = 18.dp, vertical = 4.dp),
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Icon(
-                                        Icons.AutoMirrored.Filled.Chat,
-                                        contentDescription = "Chats",
-                                        tint = c.accent,
+                                        Icons.Default.DonutLarge,
+                                        contentDescription = "Updates",
+                                        tint = c.textMuted,
                                         modifier = Modifier.size(20.dp)
                                     )
                                 }
-                                if (totalUnread > 0) {
-                                    Box(
-                                        modifier = Modifier
-                                            .offset(x = 2.dp, y = (-2).dp)
-                                            .clip(CircleShape)
-                                            .background(c.unreadBadge)
-                                            .padding(horizontal = 5.dp, vertical = 1.dp),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Text(
-                                            text = if (totalUnread > 99) "99+" else totalUnread.toString(),
-                                            color = if (c.isDark) Color(0xFF111B21) else Color.White,
-                                            fontSize = 9.sp,
-                                            fontWeight = FontWeight.Bold
-                                        )
-                                    }
+                                Spacer(Modifier.height(2.dp))
+                                Text("Updates", color = c.textMuted, fontSize = 11.sp, fontWeight = FontWeight.Medium)
+                            }
+
+                            // Tab 3: Settings
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.Center,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clickable { onOpenProfile() }
+                                    .padding(vertical = 4.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(16.dp))
+                                        .padding(horizontal = 18.dp, vertical = 4.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    AvatarView(
+                                        label = currentUser.displayName,
+                                        avatarPath = currentUser.avatarUrl,
+                                        api = api,
+                                        size = 22.dp
+                                    )
                                 }
+                                Spacer(Modifier.height(2.dp))
+                                Text("Settings", color = c.textMuted, fontSize = 11.sp, fontWeight = FontWeight.Medium)
                             }
-                            Spacer(Modifier.height(2.dp))
-                            Text("Chats", color = c.accent, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                        }
-
-                        // Tab 2: Updates (Status)
-                        Column(
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.Center,
-                            modifier = Modifier
-                                .weight(1f)
-                                .clickable { onOpenStatuses() }
-                                .padding(vertical = 4.dp)
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(16.dp))
-                                    .padding(horizontal = 18.dp, vertical = 4.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    Icons.Default.DonutLarge,
-                                    contentDescription = "Updates",
-                                    tint = c.textMuted,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                            }
-                            Spacer(Modifier.height(2.dp))
-                            Text("Updates", color = c.textMuted, fontSize = 11.sp, fontWeight = FontWeight.Medium)
-                        }
-
-                        // Tab 3: Profile / Settings
-                        Column(
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.Center,
-                            modifier = Modifier
-                                .weight(1f)
-                                .clickable { onOpenProfile() }
-                                .padding(vertical = 4.dp)
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(16.dp))
-                                    .padding(horizontal = 18.dp, vertical = 4.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                AvatarView(
-                                    label = currentUser.displayName,
-                                    avatarPath = currentUser.avatarUrl,
-                                    api = api,
-                                    size = 22.dp
-                                )
-                            }
-                            Spacer(Modifier.height(2.dp))
-                            Text("Profile", color = c.textMuted, fontSize = 11.sp, fontWeight = FontWeight.Medium)
                         }
                     }
                 }
@@ -288,7 +298,7 @@ fun ConversationsScreen(
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Text(
-                            text = "Samvad",
+                            text = "Funtime",
                             color = c.headerText,
                             fontSize = 21.sp,
                             fontWeight = FontWeight.Bold
@@ -330,38 +340,59 @@ fun ConversationsScreen(
                         onDismissRequest = { menuExpanded = false },
                         containerColor = c.card
                     ) {
-                        DropdownMenuItem(
-                            text = { Text("New group", color = c.text) },
-                            leadingIcon = { Icon(Icons.Default.GroupAdd, contentDescription = null, tint = c.accent) },
-                            onClick = {
-                                menuExpanded = false
-                                modalMode = "group"
+                        if (!isMember) {
+                            DropdownMenuItem(
+                                text = { Text("New group", color = c.text) },
+                                leadingIcon = { Icon(Icons.Default.GroupAdd, contentDescription = null, tint = c.accent) },
+                                onClick = {
+                                    menuExpanded = false
+                                    modalMode = "group"
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = { Text("New broadcast", color = c.text) },
+                                leadingIcon = { Icon(Icons.Default.Campaign, contentDescription = null, tint = c.accent) },
+                                onClick = {
+                                    menuExpanded = false
+                                    modalMode = "broadcast"
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Status updates", color = c.text) },
+                                leadingIcon = { Icon(Icons.Default.DonutLarge, contentDescription = null, tint = c.accent) },
+                                onClick = {
+                                    menuExpanded = false
+                                    onOpenStatuses()
+                                }
+                            )
+                            if (isAdmin) {
+                                DropdownMenuItem(
+                                    text = { Text("Add & Manage Users", color = c.text) },
+                                    leadingIcon = { Icon(Icons.Default.ManageAccounts, contentDescription = null, tint = c.accent) },
+                                    onClick = {
+                                        menuExpanded = false
+                                        onOpenAdminMembers()
+                                    }
+                                )
                             }
-                        )
-                        DropdownMenuItem(
-                            text = { Text("New broadcast", color = c.text) },
-                            leadingIcon = { Icon(Icons.Default.Campaign, contentDescription = null, tint = c.accent) },
-                            onClick = {
-                                menuExpanded = false
-                                modalMode = "broadcast"
-                            }
-                        )
-                        DropdownMenuItem(
-                            text = { Text("Status updates", color = c.text) },
-                            leadingIcon = { Icon(Icons.Default.DonutLarge, contentDescription = null, tint = c.accent) },
-                            onClick = {
-                                menuExpanded = false
-                                onOpenStatuses()
-                            }
-                        )
-                        DropdownMenuItem(
-                            text = { Text("Profile & settings", color = c.text) },
-                            leadingIcon = { Icon(Icons.Default.Person, contentDescription = null, tint = c.textMuted) },
-                            onClick = {
-                                menuExpanded = false
-                                onOpenProfile()
-                            }
-                        )
+                            DropdownMenuItem(
+                                text = { Text("Profile & settings", color = c.text) },
+                                leadingIcon = { Icon(Icons.Default.Person, contentDescription = null, tint = c.textMuted) },
+                                onClick = {
+                                    menuExpanded = false
+                                    onOpenProfile()
+                                }
+                            )
+                        } else {
+                            DropdownMenuItem(
+                                text = { Text("Sign out", color = c.danger) },
+                                leadingIcon = { Icon(Icons.AutoMirrored.Filled.Logout, contentDescription = null, tint = c.danger) },
+                                onClick = {
+                                    menuExpanded = false
+                                    onLogout()
+                                }
+                            )
+                        }
                     }
                 }
             }
@@ -417,31 +448,33 @@ fun ConversationsScreen(
                     }
                 }
 
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(7.dp),
-                    modifier = Modifier.horizontalScroll(rememberScrollState())
-                ) {
-                    listOf(
-                        "all" to "All",
-                        "unread" to "Unread",
-                        "direct" to "1-to-1",
-                        "group" to "Groups",
-                        "broadcast" to "Broadcasts"
-                    ).forEach { (key, label) ->
-                        val selected = kindFilter == key
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(20.dp))
-                                .background(if (selected) c.accentSoft else c.surfaceAlt)
-                                .clickable { kindFilter = key }
-                                .padding(horizontal = 14.dp, vertical = 6.dp)
-                        ) {
-                            Text(
-                                text = label,
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = if (selected) c.accent else c.textMuted
-                            )
+                if (!isMember) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(7.dp),
+                        modifier = Modifier.horizontalScroll(rememberScrollState())
+                    ) {
+                        listOf(
+                            "all" to "All",
+                            "unread" to "Unread",
+                            "direct" to "1-to-1",
+                            "group" to "Groups",
+                            "broadcast" to "Broadcasts"
+                        ).forEach { (key, label) ->
+                            val selected = kindFilter == key
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(20.dp))
+                                    .background(if (selected) c.accentSoft else c.surfaceAlt)
+                                    .clickable { kindFilter = key }
+                                    .padding(horizontal = 14.dp, vertical = 6.dp)
+                            ) {
+                                Text(
+                                    text = label,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = if (selected) c.accent else c.textMuted
+                                )
+                            }
                         }
                     }
                 }
@@ -459,7 +492,7 @@ fun ConversationsScreen(
                         )
                         Spacer(Modifier.height(8.dp))
                         Text(
-                            text = "No conversations found. Tap below to chat!",
+                            text = if (isMember) "No chats assigned yet." else "No conversations found. Tap below to chat!",
                             color = c.textMuted,
                             fontSize = 13.sp
                         )
@@ -534,26 +567,29 @@ fun ConversationsScreen(
                                         .fillMaxWidth()
                                         .offset { IntOffset(dragX.roundToInt(), 0) }
                                         .background(c.card)
-                                        .pointerInput(conv.id, conv.isPinned) {
-                                            detectHorizontalDragGestures(
-                                                onDragEnd = {
-                                                    if (dragX >= 95f) {
-                                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                                        onPinConversation(conv.id, !conv.isPinned)
-                                                    } else if (dragX <= -95f) {
-                                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                                        confirmDeleteConv = conv
-                                                    }
-                                                    dragX = 0f
-                                                },
-                                                onDragCancel = { dragX = 0f }
-                                            ) { _, dragAmount ->
-                                                dragX = (dragX + dragAmount).coerceIn(-160f, 160f)
+                                        .then(
+                                            if (isMember) Modifier
+                                            else Modifier.pointerInput(conv.id, conv.isPinned) {
+                                                detectHorizontalDragGestures(
+                                                    onDragEnd = {
+                                                        if (dragX >= 95f) {
+                                                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                            onPinConversation(conv.id, !conv.isPinned)
+                                                        } else if (dragX <= -95f) {
+                                                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                            confirmDeleteConv = conv
+                                                        }
+                                                        dragX = 0f
+                                                    },
+                                                    onDragCancel = { dragX = 0f }
+                                                ) { _, dragAmount ->
+                                                    dragX = (dragX + dragAmount).coerceIn(-160f, 160f)
+                                                }
                                             }
-                                        }
+                                        )
                                         .combinedClickable(
                                             onClick = { onSelectConversation(conv) },
-                                            onLongClick = { actionConv = conv }
+                                            onLongClick = { if (!isMember) actionConv = conv }
                                         )
                                         .padding(horizontal = 14.dp, vertical = 12.dp),
                                     verticalAlignment = Alignment.CenterVertically,

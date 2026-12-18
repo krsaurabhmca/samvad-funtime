@@ -39,10 +39,15 @@ import androidx.compose.material.icons.filled.Campaign
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Group
 import androidx.compose.material.icons.filled.Image
+import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.Link
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PersonAdd
+import androidx.compose.material.icons.filled.Phone
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.TextFields
 import androidx.compose.material3.Button
@@ -707,11 +712,24 @@ fun CreateStatusScreen(
             .bottomImeAndNavPadding()
             .background(c.surface)
     ) {
-        ScreenTopBar(
-            title = "Create Status",
-            subtitle = "Visible to your contacts for 24 hours",
-            onBack = onBack
-        )
+        // Minimal Clean Header
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(c.card)
+                .padding(horizontal = 6.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            IconButton(onClick = onBack, modifier = Modifier.size(40.dp)) {
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = c.text)
+            }
+            Spacer(Modifier.width(4.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text("New Status", color = c.text, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                Text("Disappears after 24 hours", color = c.textMuted, fontSize = 12.sp)
+            }
+        }
+        HorizontalDivider(color = c.border, thickness = 0.6.dp)
 
         Column(
             modifier = Modifier
@@ -720,13 +738,12 @@ fun CreateStatusScreen(
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            // Segmented Text vs Photo Switch
+            // Minimal Segmented Switch
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(13.dp))
-                    .background(c.card)
-                    .border(1.dp, c.border, RoundedCornerShape(13.dp))
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(c.surfaceAlt)
                     .padding(4.dp),
                 horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
@@ -738,29 +755,37 @@ fun CreateStatusScreen(
                     Row(
                         modifier = Modifier
                             .weight(1f)
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(if (selected) c.accent else Color.Transparent)
+                            .clip(RoundedCornerShape(9.dp))
+                            .background(if (selected) c.card else Color.Transparent)
                             .clickable { mode = k }
                             .padding(vertical = 10.dp),
                         horizontalArrangement = Arrangement.Center,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(icon, contentDescription = null, tint = if (selected) Color.White else c.textMuted, modifier = Modifier.size(17.dp))
+                        Icon(icon, contentDescription = null, tint = if (selected) c.text else c.textMuted, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text(label, color = if (selected) Color.White else c.textMuted, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                        Text(label, color = if (selected) c.text else c.textMuted, fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium, fontSize = 13.sp)
                     }
                 }
             }
 
-            // Live Visual Canvas Preview
+            // Simple Minimal Canvas Preview
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(220.dp)
-                    .clip(RoundedCornerShape(20.dp))
+                    .height(200.dp)
+                    .clip(RoundedCornerShape(16.dp))
                     .background(
-                        if (mode == "image" && thumbBmp != null) Color(0xFF0B141A)
-                        else activeColor
+                        when {
+                            mode == "image" && thumbBmp != null -> Color(0xFF0B141A)
+                            mode == "image" -> c.card
+                            else -> activeColor
+                        }
+                    )
+                    .border(
+                        width = if (mode == "image" && thumbBmp == null) 1.dp else 0.dp,
+                        color = c.border,
+                        shape = RoundedCornerShape(16.dp)
                     )
                     .clickable(enabled = mode == "image") { imagePicker.launch("image/*") },
                 contentAlignment = Alignment.Center
@@ -777,7 +802,7 @@ fun CreateStatusScreen(
                             modifier = Modifier
                                 .align(Alignment.BottomEnd)
                                 .padding(12.dp)
-                                .clip(RoundedCornerShape(18.dp))
+                                .clip(RoundedCornerShape(16.dp))
                                 .background(Color.Black.copy(alpha = 0.6f))
                                 .padding(horizontal = 12.dp, vertical = 6.dp)
                         ) {
@@ -787,34 +812,29 @@ fun CreateStatusScreen(
                         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Box(
                                 modifier = Modifier
-                                    .size(54.dp)
+                                    .size(48.dp)
                                     .clip(CircleShape)
-                                    .background(Color.White.copy(alpha = 0.16f)),
+                                    .background(c.surfaceAlt),
                                 contentAlignment = Alignment.Center
                             ) {
-                                Icon(Icons.Default.Image, contentDescription = null, tint = Color.White, modifier = Modifier.size(28.dp))
+                                Icon(Icons.Default.Image, contentDescription = null, tint = c.textMuted, modifier = Modifier.size(24.dp))
                             }
-                            Text("Tap to pick a photo", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                            Text("Tap to choose a photo", color = c.textMuted, fontWeight = FontWeight.Medium, fontSize = 13.sp)
                         }
                     }
                 } else {
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
-                            .background(
-                                Brush.verticalGradient(
-                                    listOf(activeColor, activeColor.copy(alpha = 0.85f))
-                                )
-                            )
                             .padding(24.dp),
                         contentAlignment = Alignment.Center
                     ) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             Text(
                                 text = textBody.ifBlank { "Type your status update..." },
-                                color = if (textBody.isBlank()) Color.White.copy(alpha = 0.6f) else Color.White,
-                                fontSize = 20.sp,
-                                fontWeight = FontWeight.Bold,
+                                color = if (textBody.isBlank()) Color.White.copy(alpha = 0.65f) else Color.White,
+                                fontSize = 19.sp,
+                                fontWeight = FontWeight.SemiBold,
                                 textAlign = TextAlign.Center,
                                 maxLines = 4,
                                 overflow = TextOverflow.Ellipsis
@@ -850,15 +870,15 @@ fun CreateStatusScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("Background color", color = c.textMuted, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    Text("Card tint", color = c.textMuted, fontSize = 12.sp, fontWeight = FontWeight.Medium)
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         statusPalette.forEach { (hex, col) ->
                             Box(
                                 modifier = Modifier
-                                    .size(30.dp)
+                                    .size(26.dp)
                                     .clip(CircleShape)
                                     .background(col)
-                                    .border(2.5.dp, if (bgHex == hex) c.text else Color.Transparent, CircleShape)
+                                    .border(2.dp, if (bgHex == hex) c.text else Color.Transparent, CircleShape)
                                     .clickable { bgHex = hex }
                             )
                         }
@@ -871,7 +891,7 @@ fun CreateStatusScreen(
                 onValueChange = { textBody = it },
                 label = {
                     Text(
-                        if (mode == "image") "Caption (optional)" else "Status Message",
+                        if (mode == "image") "Caption (optional)" else "Status Text",
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         softWrap = false
@@ -887,7 +907,7 @@ fun CreateStatusScreen(
                 value = linkUrl,
                 onValueChange = { linkUrl = it },
                 label = { Text("Link URL (optional)", maxLines = 1, overflow = TextOverflow.Ellipsis, softWrap = false) },
-                leadingIcon = { Icon(Icons.Default.Link, contentDescription = null, tint = c.accent) },
+                leadingIcon = { Icon(Icons.Default.Link, contentDescription = null, tint = c.textMuted) },
                 singleLine = true,
                 colors = fullScreenFieldColors(),
                 shape = RoundedCornerShape(13.dp),
@@ -1159,6 +1179,385 @@ fun ForwardMessageScreen(
                     Icon(Icons.AutoMirrored.Filled.Forward, contentDescription = "Send", tint = c.accent)
                 }
                 HorizontalDivider(color = c.border.copy(alpha = 0.5f), thickness = 0.5.dp, modifier = Modifier.padding(start = 70.dp))
+            }
+        }
+    }
+}
+
+/** Full dedicated Admin screen to add and manage restricted chat-only member accounts. */
+@Composable
+fun ManageMembersScreen(
+    api: FuntimeApi,
+    onBack: () -> Unit
+) {
+    BackHandler { onBack() }
+    val c = LocalFuntimeColors.current
+    val scope = rememberCoroutineScope()
+
+    var members by remember { mutableStateOf<List<User>>(emptyList()) }
+    var loading by remember { mutableStateOf(true) }
+    var displayName by remember { mutableStateOf("") }
+    var loginId by remember { mutableStateOf("") }
+    var password by remember { mutableStateOf("") }
+    var mobile by remember { mutableStateOf("") }
+    var selectedRole by remember { mutableStateOf("user") } // "user" = Full Access, "member" = Chat-Only
+    var saving by remember { mutableStateOf(false) }
+    var errorMsg by remember { mutableStateOf<String?>(null) }
+    var statusMsg by remember { mutableStateOf<String?>(null) }
+
+    var editingMember by remember { mutableStateOf<User?>(null) }
+    var newPw by remember { mutableStateOf("") }
+
+    LaunchedEffect(Unit) {
+        runCatching { api.listManagedMembers() }
+            .onSuccess { members = it }
+            .onFailure { errorMsg = it.message }
+        loading = false
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .statusBarsPadding()
+            .bottomImeAndNavPadding()
+            .background(c.surface)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(c.card)
+                .padding(horizontal = 6.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            IconButton(onClick = onBack, modifier = Modifier.size(40.dp)) {
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = c.text)
+            }
+            Spacer(Modifier.width(4.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text("Add & Manage Users", color = c.text, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                Text("Set Login ID, Password & Feature Access", color = c.textMuted, fontSize = 11.sp)
+            }
+        }
+        HorizontalDivider(color = c.border, thickness = 0.6.dp)
+
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            item {
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = c.card,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .border(1.dp, c.border.copy(alpha = 0.7f), RoundedCornerShape(16.dp))
+                ) {
+                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text("Create New Account", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = c.text)
+
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(11.dp))
+                                .background(c.surfaceAlt)
+                                .padding(4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            listOf(
+                                "user" to "Full User",
+                                "member" to "Employee",
+                                "admin" to "Admin"
+                            ).forEach { (rKey, label) ->
+                                val active = selectedRole == rKey
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(if (active) c.accent else Color.Transparent)
+                                        .clickable { selectedRole = rKey }
+                                        .padding(vertical = 8.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = label,
+                                        color = if (active) Color.White else c.textMuted,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                            }
+                        }
+
+                        Text(
+                            text = when (selectedRole) {
+                                "admin" -> "Admin has full access and can create/manage Admins, Full Users, and Employees."
+                                "user" -> "Full User has all chat features: New Chats, Groups, Broadcasts, Statuses, Profile & Documents."
+                                else -> "Employee can only chat in existing/assigned conversations (cannot view group members or start new chats)."
+                            },
+                            color = c.textMuted,
+                            fontSize = 12.sp
+                        )
+
+                        OutlinedTextField(
+                            value = displayName,
+                            onValueChange = { displayName = it },
+                            label = { Text("Full Name", maxLines = 1, overflow = TextOverflow.Ellipsis, softWrap = false) },
+                            leadingIcon = { Icon(Icons.Default.Person, contentDescription = null, tint = c.textMuted) },
+                            singleLine = true,
+                            colors = fullScreenFieldColors(),
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+
+                        OutlinedTextField(
+                            value = loginId,
+                            onValueChange = { loginId = it },
+                            label = { Text("Login ID (Username)", maxLines = 1, overflow = TextOverflow.Ellipsis, softWrap = false) },
+                            leadingIcon = { Icon(Icons.Default.PersonAdd, contentDescription = null, tint = c.textMuted) },
+                            singleLine = true,
+                            colors = fullScreenFieldColors(),
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+
+                        OutlinedTextField(
+                            value = password,
+                            onValueChange = { password = it },
+                            label = { Text("Password (min 4 chars)", maxLines = 1, overflow = TextOverflow.Ellipsis, softWrap = false) },
+                            leadingIcon = { Icon(Icons.Default.Lock, contentDescription = null, tint = c.textMuted) },
+                            singleLine = true,
+                            colors = fullScreenFieldColors(),
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+
+                        OutlinedTextField(
+                            value = mobile,
+                            onValueChange = { mobile = it },
+                            label = { Text("Mobile (Optional)", maxLines = 1, overflow = TextOverflow.Ellipsis, softWrap = false) },
+                            leadingIcon = { Icon(Icons.Default.Phone, contentDescription = null, tint = c.textMuted) },
+                            singleLine = true,
+                            colors = fullScreenFieldColors(),
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+
+                        errorMsg?.let { Text(it, color = c.danger, fontSize = 12.sp) }
+                        statusMsg?.let { Text(it, color = c.accent, fontSize = 12.sp, fontWeight = FontWeight.SemiBold) }
+
+                        Button(
+                            onClick = {
+                                if (saving) return@Button
+                                saving = true
+                                errorMsg = null
+                                statusMsg = null
+                                scope.launch {
+                                    runCatching {
+                                        api.createManagedMember(
+                                            displayName = displayName.trim(),
+                                            username = loginId.trim(),
+                                            password = password,
+                                            mobile = mobile.trim().takeIf { it.isNotEmpty() },
+                                            role = selectedRole
+                                        )
+                                    }.onSuccess { created ->
+                                        members = listOf(created) + members
+                                        displayName = ""
+                                        loginId = ""
+                                        password = ""
+                                        mobile = ""
+                                        statusMsg = "Created @${created.username} (${
+                                            when (created.role) {
+                                                "admin" -> "Admin"
+                                                "user" -> "Full User"
+                                                else -> "Employee"
+                                            }
+                                        })"
+                                    }.onFailure {
+                                        errorMsg = it.message ?: "Failed to create account"
+                                    }
+                                    saving = false
+                                }
+                            },
+                            enabled = !saving && displayName.isNotBlank() && loginId.isNotBlank() && password.length >= 4,
+                            colors = ButtonDefaults.buttonColors(containerColor = c.accent),
+                            shape = RoundedCornerShape(13.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(46.dp)
+                        ) {
+                            Text(
+                                text = when {
+                                    saving -> "Creating..."
+                                    selectedRole == "admin" -> "Add Admin"
+                                    selectedRole == "user" -> "Add Full User"
+                                    else -> "Add Employee"
+                                },
+                                color = Color.White,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+                }
+            }
+
+            item {
+                Text(
+                    text = "USERS & MEMBERS (${members.size})",
+                    color = c.textMuted,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 0.6.sp
+                )
+            }
+
+            when {
+                loading -> {
+                    item {
+                        Box(modifier = Modifier.fillMaxWidth().padding(20.dp), contentAlignment = Alignment.Center) {
+                            CircularProgressIndicator(color = c.accent, modifier = Modifier.size(22.dp))
+                        }
+                    }
+                }
+                members.isEmpty() -> {
+                    item {
+                        Text("No user accounts added yet.", color = c.textMuted, fontSize = 13.sp)
+                    }
+                }
+                else -> {
+                    items(members, key = { it.id }) { m ->
+                        val isMemberRole = m.role == "member"
+                        val isAdminRole = m.role == "admin"
+                        val roleBadgeLabel = when (m.role) {
+                            "admin" -> "Admin"
+                            "member" -> "Employee"
+                            else -> "Full Access"
+                        }
+                        val roleBadgeBg = when (m.role) {
+                            "admin" -> Color(0xFF7C3AED).copy(alpha = 0.16f)
+                            "member" -> Color(0xFFF59E0B).copy(alpha = 0.16f)
+                            else -> c.accentSoft
+                        }
+                        val roleBadgeFg = when (m.role) {
+                            "admin" -> Color(0xFF7C3AED)
+                            "member" -> Color(0xFFD97706)
+                            else -> c.accent
+                        }
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = c.card,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .border(1.dp, c.border.copy(alpha = 0.65f), RoundedCornerShape(14.dp))
+                        ) {
+                            Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    AvatarView(label = m.displayName, avatarPath = m.avatarUrl, api = api, size = 40.dp)
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                            Text(m.displayName, color = c.text, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                                            Box(
+                                                modifier = Modifier
+                                                    .clip(RoundedCornerShape(12.dp))
+                                                    .background(roleBadgeBg)
+                                                    .clickable {
+                                                        val nextRole = when {
+                                                            isAdminRole -> "user"
+                                                            isMemberRole -> "admin"
+                                                            else -> "member"
+                                                        }
+                                                        scope.launch {
+                                                            runCatching { api.updateManagedMember(m.id, role = nextRole) }
+                                                                .onSuccess { updated ->
+                                                                    members = members.map { if (it.id == m.id) updated else it }
+                                                                    statusMsg = "@${updated.username} is now ${
+                                                                        when (updated.role) {
+                                                                            "admin" -> "Admin"
+                                                                            "user" -> "Full Access"
+                                                                            else -> "Employee"
+                                                                        }
+                                                                    }"
+                                                                }
+                                                                .onFailure { errorMsg = it.message }
+                                                        }
+                                                    }
+                                                    .padding(horizontal = 7.dp, vertical = 2.dp)
+                                            ) {
+                                                Text(
+                                                    text = roleBadgeLabel,
+                                                    color = roleBadgeFg,
+                                                    fontSize = 10.sp,
+                                                    fontWeight = FontWeight.Bold
+                                                )
+                                            }
+                                        }
+                                        Text("ID: @${m.username}${m.mobile?.let { " · $it" }.orEmpty()}", color = c.textMuted, fontSize = 12.sp)
+                                    }
+                                    IconButton(
+                                        onClick = {
+                                            editingMember = if (editingMember?.id == m.id) null else m
+                                            newPw = ""
+                                        },
+                                        modifier = Modifier.size(34.dp)
+                                    ) {
+                                        Icon(Icons.Default.Key, contentDescription = "Reset Password", tint = c.accent, modifier = Modifier.size(18.dp))
+                                    }
+                                    IconButton(
+                                        onClick = {
+                                            scope.launch {
+                                                runCatching { api.deleteManagedMember(m.id) }
+                                                    .onSuccess {
+                                                        members = members.filterNot { it.id == m.id }
+                                                        statusMsg = "Removed @${m.username}"
+                                                    }
+                                                    .onFailure { errorMsg = it.message }
+                                            }
+                                        },
+                                        modifier = Modifier.size(34.dp)
+                                    ) {
+                                        Icon(Icons.Default.Delete, contentDescription = "Delete Member", tint = c.danger, modifier = Modifier.size(18.dp))
+                                    }
+                                }
+
+                                if (editingMember?.id == m.id) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        OutlinedTextField(
+                                            value = newPw,
+                                            onValueChange = { newPw = it },
+                                            placeholder = { Text("New password (min 4)", fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, softWrap = false) },
+                                            singleLine = true,
+                                            colors = fullScreenFieldColors(),
+                                            shape = RoundedCornerShape(10.dp),
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        Button(
+                                            enabled = newPw.length >= 4,
+                                            onClick = {
+                                                scope.launch {
+                                                    runCatching { api.updateManagedMember(m.id, password = newPw) }
+                                                        .onSuccess {
+                                                            editingMember = null
+                                                            newPw = ""
+                                                            statusMsg = "Password updated for @${m.username}"
+                                                        }
+                                                        .onFailure { errorMsg = it.message }
+                                                }
+                                            },
+                                            colors = ButtonDefaults.buttonColors(containerColor = c.accent),
+                                            shape = RoundedCornerShape(10.dp)
+                                        ) {
+                                            Text("Save", color = Color.White, fontSize = 12.sp)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
             }
         }
     }

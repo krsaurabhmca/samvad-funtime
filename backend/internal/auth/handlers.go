@@ -152,10 +152,16 @@ func (h *Handlers) Register(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	role := "user"
+	var existingCount int
+	if cntErr := h.auth.db.QueryRowContext(r.Context(), `SELECT COUNT(*) FROM users`).Scan(&existingCount); cntErr == nil && existingCount == 0 {
+		role = "admin"
+	}
+
 	res, err := h.auth.db.ExecContext(
 		r.Context(),
-		`INSERT INTO users (username, display_name, email, mobile, password_hash) VALUES (?, ?, ?, ?, ?)`,
-		req.Username, req.DisplayName, emailVal, mobile, hash,
+		`INSERT INTO users (username, display_name, email, mobile, role, password_hash) VALUES (?, ?, ?, ?, ?, ?)`,
+		req.Username, req.DisplayName, emailVal, mobile, role, hash,
 	)
 	if err != nil {
 		var mysqlErr *mysql.MySQLError
@@ -209,18 +215,19 @@ func (h *Handlers) Login(w http.ResponseWriter, r *http.Request) {
 	var user User
 	var passwordHash string
 	const q = `
-		SELECT id, username, display_name, email, mobile, avatar_url, last_seen_at, created_at, password_hash
+		SELECT id, username, display_name, email, mobile, avatar_url, role, created_by, last_seen_at, created_at, password_hash
 		FROM users
 		WHERE mobile = ? OR email = ? OR username = ?
 		LIMIT 1`
 	err := h.auth.db.QueryRowContext(r.Context(), q, mobileIdent, ident, ident).Scan(
 		&user.ID, &user.Username, &user.DisplayName, &user.Email, &user.Mobile,
-		&user.AvatarURL, &user.LastSeenAt, &user.CreatedAt, &passwordHash,
+		&user.AvatarURL, &user.Role, &user.CreatedBy, &user.LastSeenAt, &user.CreatedAt, &passwordHash,
 	)
 	if err != nil {
 		httpx.WriteError(w, http.StatusUnauthorized, "invalid credentials")
 		return
 	}
+	user.Role = h.auth.EffectiveRole(user.Username, user.Mobile, user.Role)
 
 	if !h.auth.CheckPassword(passwordHash, req.Password) {
 		httpx.WriteError(w, http.StatusUnauthorized, "invalid credentials")
@@ -414,7 +421,7 @@ func (h *Handlers) SearchUsers(w http.ResponseWriter, r *http.Request) {
 		uname := strings.ToLower(strings.TrimPrefix(q, "@"))
 		mob, _ := normalizeMobile(q)
 		const exactQuery = `
-			SELECT id, username, display_name, email, mobile, avatar_url, last_seen_at, created_at
+			SELECT id, username, display_name, email, mobile, avatar_url, role, last_seen_at, created_at
 			FROM users
 			WHERE id != ? AND (username = ? OR (? != '' AND mobile = ?))
 			LIMIT 5`
@@ -422,7 +429,7 @@ func (h *Handlers) SearchUsers(w http.ResponseWriter, r *http.Request) {
 	} else {
 		like := "%" + q + "%"
 		const query = `
-			SELECT id, username, display_name, email, mobile, avatar_url, last_seen_at, created_at
+			SELECT id, username, display_name, email, mobile, avatar_url, role, last_seen_at, created_at
 			FROM users
 			WHERE id != ? AND (? = '' OR username LIKE ? OR display_name LIKE ? OR email LIKE ? OR mobile LIKE ?)
 			ORDER BY display_name ASC
@@ -438,7 +445,7 @@ func (h *Handlers) SearchUsers(w http.ResponseWriter, r *http.Request) {
 	users := make([]User, 0)
 	for rows.Next() {
 		var u User
-		if err := rows.Scan(&u.ID, &u.Username, &u.DisplayName, &u.Email, &u.Mobile, &u.AvatarURL, &u.LastSeenAt, &u.CreatedAt); err != nil {
+		if err := rows.Scan(&u.ID, &u.Username, &u.DisplayName, &u.Email, &u.Mobile, &u.AvatarURL, &u.Role, &u.LastSeenAt, &u.CreatedAt); err != nil {
 			httpx.WriteError(w, http.StatusInternalServerError, "failed to scan users")
 			return
 		}
@@ -459,7 +466,7 @@ func (h *Handlers) ListContacts(w http.ResponseWriter, r *http.Request) {
 	}
 
 	const q = `
-		SELECT DISTINCT u.id, u.username, u.display_name, u.avatar_url, u.last_seen_at, u.created_at
+		SELECT DISTINCT u.id, u.username, u.display_name, u.avatar_url, u.role, u.last_seen_at, u.created_at
 		FROM users u
 		JOIN conversation_members peer_cm ON peer_cm.user_id = u.id
 		JOIN conversation_members my_cm ON my_cm.conversation_id = peer_cm.conversation_id AND my_cm.user_id = ?
@@ -478,7 +485,7 @@ func (h *Handlers) ListContacts(w http.ResponseWriter, r *http.Request) {
 	contacts := make([]User, 0)
 	for rows.Next() {
 		var u User
-		if err := rows.Scan(&u.ID, &u.Username, &u.DisplayName, &u.AvatarURL, &u.LastSeenAt, &u.CreatedAt); err != nil {
+		if err := rows.Scan(&u.ID, &u.Username, &u.DisplayName, &u.AvatarURL, &u.Role, &u.LastSeenAt, &u.CreatedAt); err != nil {
 			httpx.WriteError(w, http.StatusInternalServerError, "failed to scan contacts")
 			return
 		}
@@ -729,15 +736,265 @@ func (h *Handlers) DeletePushToken(w http.ResponseWriter, r *http.Request) {
 	httpx.WriteJSON(w, http.StatusOK, map[string]any{"deleted": true})
 }
 
+type adminCreateMemberReq struct {
+	DisplayName string `json:"display_name"`
+	Username    string `json:"username"`
+	Mobile      string `json:"mobile"`
+	Password    string `json:"password"`
+	Role        string `json:"role"`
+}
+
+type adminUpdateMemberReq struct {
+	DisplayName *string `json:"display_name"`
+	Username    *string `json:"username"`
+	Mobile      *string `json:"mobile"`
+	Password    *string `json:"password"`
+	Role        *string `json:"role"`
+}
+
+// ListManagedMembers returns all other user, employee, and admin accounts managed by admins.
+func (h *Handlers) ListManagedMembers(w http.ResponseWriter, r *http.Request) {
+	p, _ := FromContext(r.Context())
+	rows, err := h.auth.db.QueryContext(
+		r.Context(),
+		`SELECT id, username, display_name, mobile, avatar_url, role, created_by, last_seen_at, created_at
+		 FROM users
+		 WHERE id != ?
+		 ORDER BY id DESC`,
+		p.UserID,
+	)
+	if err != nil {
+		httpx.WriteError(w, http.StatusInternalServerError, "failed to list members")
+		return
+	}
+	defer rows.Close()
+
+	members := make([]User, 0)
+	for rows.Next() {
+		var u User
+		if err := rows.Scan(&u.ID, &u.Username, &u.DisplayName, &u.Mobile, &u.AvatarURL, &u.Role, &u.CreatedBy, &u.LastSeenAt, &u.CreatedAt); err != nil {
+			httpx.WriteError(w, http.StatusInternalServerError, "failed to scan members")
+			return
+		}
+		u.Role = h.auth.EffectiveRole(u.Username, u.Mobile, u.Role)
+		members = append(members, u)
+	}
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{"members": members})
+}
+
+// CreateManagedMember creates a restricted member account with admin-chosen login ID and password.
+func (h *Handlers) CreateManagedMember(w http.ResponseWriter, r *http.Request) {
+	p, _ := FromContext(r.Context())
+	var req adminCreateMemberReq
+	if err := httpx.DecodeJSON(r, &req); err != nil {
+		httpx.WriteError(w, http.StatusBadRequest, "invalid JSON payload")
+		return
+	}
+
+	req.DisplayName = strings.TrimSpace(req.DisplayName)
+	if req.DisplayName == "" || len(req.DisplayName) > 80 {
+		httpx.WriteError(w, http.StatusBadRequest, "display_name must be 1-80 characters")
+		return
+	}
+
+	uname := strings.ToLower(strings.TrimSpace(strings.TrimPrefix(req.Username, "@")))
+	if !validUsername.MatchString(uname) {
+		httpx.WriteError(w, http.StatusBadRequest, "login ID (username) must be 3-32 alphanumeric or underscore characters")
+		return
+	}
+
+	var mobPtr *string
+	if strings.TrimSpace(req.Mobile) != "" {
+		mob, ok := normalizeMobile(req.Mobile)
+		if !ok {
+			httpx.WriteError(w, http.StatusBadRequest, "valid mobile number (7-15 digits) is required")
+			return
+		}
+		mobPtr = &mob
+	}
+
+	if len(req.Password) < 4 {
+		httpx.WriteError(w, http.StatusBadRequest, "password must be at least 4 characters")
+		return
+	}
+
+	hash, err := h.auth.HashPassword(req.Password)
+	if err != nil {
+		httpx.WriteError(w, http.StatusInternalServerError, "failed to hash password")
+		return
+	}
+
+	role := strings.ToLower(strings.TrimSpace(req.Role))
+	if role == "" {
+		role = "user"
+	}
+	if role != "admin" && role != "user" && role != "member" {
+		httpx.WriteError(w, http.StatusBadRequest, "role must be 'admin', 'user', or 'member'")
+		return
+	}
+
+	res, err := h.auth.db.ExecContext(
+		r.Context(),
+		`INSERT INTO users (username, display_name, mobile, role, created_by, password_hash)
+		 VALUES (?, ?, ?, ?, ?, ?)`,
+		uname, req.DisplayName, mobPtr, role, p.UserID, hash,
+	)
+	if err != nil {
+		var mysqlErr *mysql.MySQLError
+		if errors.As(err, &mysqlErr) && mysqlErr.Number == 1062 {
+			httpx.WriteError(w, http.StatusConflict, "login ID or mobile already exists")
+			return
+		}
+		httpx.WriteError(w, http.StatusInternalServerError, "failed to create member")
+		return
+	}
+
+	id, _ := res.LastInsertId()
+	member, err := h.findUserByID(r, uint64(id))
+	if err != nil {
+		httpx.WriteError(w, http.StatusInternalServerError, "failed to load created member")
+		return
+	}
+	httpx.WriteJSON(w, http.StatusCreated, map[string]any{"member": member})
+}
+
+// UpdateManagedMember lets an admin update another account's name, ID, role, or password.
+func (h *Handlers) UpdateManagedMember(w http.ResponseWriter, r *http.Request) {
+	p, _ := FromContext(r.Context())
+	memberID, err := httpx.ParseUintParam(r, "id")
+	if err != nil {
+		httpx.WriteError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if memberID == p.UserID {
+		httpx.WriteError(w, http.StatusBadRequest, "cannot modify your own admin account here")
+		return
+	}
+	target, err := h.findUserByID(r, memberID)
+	if err != nil {
+		httpx.WriteError(w, http.StatusNotFound, "user account not found")
+		return
+	}
+
+	var req adminUpdateMemberReq
+	if err := httpx.DecodeJSON(r, &req); err != nil {
+		httpx.WriteError(w, http.StatusBadRequest, "invalid JSON payload")
+		return
+	}
+
+	if req.DisplayName != nil {
+		n := strings.TrimSpace(*req.DisplayName)
+		if n == "" || len(n) > 80 {
+			httpx.WriteError(w, http.StatusBadRequest, "display_name must be 1-80 characters")
+			return
+		}
+		target.DisplayName = n
+	}
+	if req.Username != nil {
+		u := strings.ToLower(strings.TrimSpace(strings.TrimPrefix(*req.Username, "@")))
+		if !validUsername.MatchString(u) {
+			httpx.WriteError(w, http.StatusBadRequest, "login ID (username) must be 3-32 alphanumeric or underscore characters")
+			return
+		}
+		target.Username = u
+	}
+	if req.Mobile != nil {
+		raw := strings.TrimSpace(*req.Mobile)
+		if raw == "" {
+			target.Mobile = nil
+		} else {
+			mob, ok := normalizeMobile(raw)
+			if !ok {
+				httpx.WriteError(w, http.StatusBadRequest, "valid mobile number (7-15 digits) is required")
+				return
+			}
+			target.Mobile = &mob
+		}
+	}
+	if req.Role != nil {
+		rVal := strings.ToLower(strings.TrimSpace(*req.Role))
+		if rVal != "admin" && rVal != "user" && rVal != "member" {
+			httpx.WriteError(w, http.StatusBadRequest, "role must be 'admin', 'user', or 'member'")
+			return
+		}
+		target.Role = rVal
+	}
+
+	if _, err := h.auth.db.ExecContext(
+		r.Context(),
+		`UPDATE users SET display_name = ?, username = ?, mobile = ?, role = ? WHERE id = ?`,
+		target.DisplayName, target.Username, target.Mobile, target.Role, memberID,
+	); err != nil {
+		var mysqlErr *mysql.MySQLError
+		if errors.As(err, &mysqlErr) && mysqlErr.Number == 1062 {
+			httpx.WriteError(w, http.StatusConflict, "login ID or mobile already exists")
+			return
+		}
+		httpx.WriteError(w, http.StatusInternalServerError, "failed to update user")
+		return
+	}
+
+	if req.Password != nil && *req.Password != "" {
+		if len(*req.Password) < 4 {
+			httpx.WriteError(w, http.StatusBadRequest, "password must be at least 4 characters")
+			return
+		}
+		hash, hashErr := h.auth.HashPassword(*req.Password)
+		if hashErr != nil {
+			httpx.WriteError(w, http.StatusInternalServerError, "failed to hash password")
+			return
+		}
+		if _, pwErr := h.auth.db.ExecContext(
+			r.Context(),
+			`UPDATE users SET password_hash = ? WHERE id = ?`,
+			hash, memberID,
+		); pwErr != nil {
+			httpx.WriteError(w, http.StatusInternalServerError, "failed to update password")
+			return
+		}
+	}
+
+	updated, _ := h.findUserByID(r, memberID)
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{"member": updated})
+}
+
+// DeleteManagedMember deletes another user, employee, or admin account.
+func (h *Handlers) DeleteManagedMember(w http.ResponseWriter, r *http.Request) {
+	p, _ := FromContext(r.Context())
+	memberID, err := httpx.ParseUintParam(r, "id")
+	if err != nil {
+		httpx.WriteError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if memberID == p.UserID {
+		httpx.WriteError(w, http.StatusBadRequest, "cannot delete your own account")
+		return
+	}
+	res, err := h.auth.db.ExecContext(r.Context(), `DELETE FROM users WHERE id = ?`, memberID)
+	if err != nil {
+		httpx.WriteError(w, http.StatusInternalServerError, "failed to delete member")
+		return
+	}
+	aff, _ := res.RowsAffected()
+	if aff == 0 {
+		httpx.WriteError(w, http.StatusNotFound, "member account not found")
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{"deleted": true})
+}
+
 func (h *Handlers) findUserByID(r *http.Request, id uint64) (User, error) {
 	var u User
 	err := h.auth.db.QueryRowContext(
 		r.Context(),
-		`SELECT id, username, display_name, email, mobile, avatar_url, last_seen_at, created_at FROM users WHERE id = ?`,
+		`SELECT id, username, display_name, email, mobile, avatar_url, role, created_by, last_seen_at, created_at FROM users WHERE id = ?`,
 		id,
-	).Scan(&u.ID, &u.Username, &u.DisplayName, &u.Email, &u.Mobile, &u.AvatarURL, &u.LastSeenAt, &u.CreatedAt)
+	).Scan(&u.ID, &u.Username, &u.DisplayName, &u.Email, &u.Mobile, &u.AvatarURL, &u.Role, &u.CreatedBy, &u.LastSeenAt, &u.CreatedAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return User{}, err
+	}
+	if err == nil {
+		u.Role = h.auth.EffectiveRole(u.Username, u.Mobile, u.Role)
 	}
 	return u, err
 }

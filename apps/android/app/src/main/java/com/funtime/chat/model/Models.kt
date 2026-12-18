@@ -15,6 +15,7 @@ data class User(
     val email: String? = null,
     val mobile: String? = null,
     val avatarUrl: String? = null,
+    val role: String = "user",
     val lastSeenAt: String? = null,
     val createdAt: String = ""
 )
@@ -150,6 +151,7 @@ fun parseUser(obj: JSONObject): User = User(
     email = obj.optStringOrNull("email"),
     mobile = obj.optStringOrNull("mobile"),
     avatarUrl = obj.optStringOrNull("avatar_url"),
+    role = obj.optString("role", "user").ifBlank { "user" },
     lastSeenAt = obj.optStringOrNull("last_seen_at"),
     createdAt = obj.optString("created_at")
 )

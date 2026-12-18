@@ -5,6 +5,8 @@ export interface User {
   email?: string | null;
   mobile?: string | null;
   avatar_url?: string | null;
+  role?: 'admin' | 'user' | 'member';
+  created_by?: number | null;
   last_seen_at?: string | null;
   created_at: string;
 }

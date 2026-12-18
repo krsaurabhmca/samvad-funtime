@@ -193,9 +193,9 @@ func (h *Handlers) UploadAvatar(w http.ResponseWriter, r *http.Request) {
 	var u auth.User
 	if err := h.db.QueryRowContext(
 		r.Context(),
-		`SELECT id, username, display_name, email, mobile, avatar_url, last_seen_at, created_at FROM users WHERE id = ?`,
+		`SELECT id, username, display_name, email, mobile, avatar_url, role, created_by, last_seen_at, created_at FROM users WHERE id = ?`,
 		p.UserID,
-	).Scan(&u.ID, &u.Username, &u.DisplayName, &u.Email, &u.Mobile, &u.AvatarURL, &u.LastSeenAt, &u.CreatedAt); err != nil {
+	).Scan(&u.ID, &u.Username, &u.DisplayName, &u.Email, &u.Mobile, &u.AvatarURL, &u.Role, &u.CreatedBy, &u.LastSeenAt, &u.CreatedAt); err != nil {
 		httpx.WriteError(w, http.StatusInternalServerError, "failed to load updated user")
 		return
 	}

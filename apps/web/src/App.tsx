@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { CircleDot, KeyRound, Megaphone, MessageSquare, Moon, Sun, Users } from 'lucide-react';
+import { CircleDot, KeyRound, Megaphone, MessageSquare, Moon, ShieldCheck, Sun, Users } from 'lucide-react';
 import type { Conversation, Message, SocketStatus, User } from '@funtime/shared';
 import { apiClient, saveAuthToken, wsSocket } from './lib/funtime';
 import { applyTheme, getInitialTheme, type ThemeMode } from './lib/theme';
@@ -8,7 +8,7 @@ import { Avatar } from './components/Avatar';
 import { ChatSidebar } from './components/ChatSidebar';
 import { ChatWindow } from './components/ChatWindow';
 import { RightDrawer } from './components/RightDrawer';
-import { DeveloperAPIModal, NewBroadcastModal, NewDirectModal, NewGroupModal } from './components/Modals';
+import { AdminMembersModal, DeveloperAPIModal, NewBroadcastModal, NewDirectModal, NewGroupModal } from './components/Modals';
 import { ProfileModal } from './components/ProfileModal';
 import { ForwardModal } from './components/ForwardModal';
 import { StatusModal } from './components/StatusModal';
@@ -40,7 +40,7 @@ export function App() {
   const [typingByConv, setTypingByConv] = useState<Record<number, number[]>>({});
 
   const [drawerTab, setDrawerTab] = useState<'vault' | 'members' | 'search' | null>(null);
-  const [modal, setModal] = useState<'direct' | 'group' | 'broadcast' | 'status' | 'api' | 'profile' | null>(null);
+  const [modal, setModal] = useState<'direct' | 'group' | 'broadcast' | 'status' | 'api' | 'profile' | 'admin_members' | null>(null);
   const [forwardMsgIds, setForwardMsgIds] = useState<number[] | null>(null);
 
   useEffect(() => {
@@ -411,47 +411,65 @@ export function App() {
             )}
           </button>
 
-          <button
-            type="button"
-            title="Status Updates"
-            onClick={() => setModal('status')}
-            className={`w-10 h-10 rounded-full flex items-center justify-center transition cursor-pointer ${
-              modal === 'status'
-                ? 'bg-[#d9fdd3] text-[#008069] dark:bg-[#0a332c] dark:text-[#00a884]'
-                : 'text-[#54656f] dark:text-[#aebac1] hover:bg-black/5 dark:hover:bg-white/10'
-            }`}
-          >
-            <CircleDot className="w-5 h-5" />
-          </button>
+          {user.role !== 'member' && (
+            <>
+              <button
+                type="button"
+                title="Status Updates"
+                onClick={() => setModal('status')}
+                className={`w-10 h-10 rounded-full flex items-center justify-center transition cursor-pointer ${
+                  modal === 'status'
+                    ? 'bg-[#d9fdd3] text-[#008069] dark:bg-[#0a332c] dark:text-[#00a884]'
+                    : 'text-[#54656f] dark:text-[#aebac1] hover:bg-black/5 dark:hover:bg-white/10'
+                }`}
+              >
+                <CircleDot className="w-5 h-5" />
+              </button>
 
-          <button
-            type="button"
-            title="New Group"
-            onClick={() => setModal('group')}
-            className={`w-10 h-10 rounded-full flex items-center justify-center transition cursor-pointer ${
-              modal === 'group'
-                ? 'bg-[#d9fdd3] text-[#008069] dark:bg-[#0a332c] dark:text-[#00a884]'
-                : 'text-[#54656f] dark:text-[#aebac1] hover:bg-black/5 dark:hover:bg-white/10'
-            }`}
-          >
-            <Users className="w-5 h-5" />
-          </button>
+              <button
+                type="button"
+                title="New Group"
+                onClick={() => setModal('group')}
+                className={`w-10 h-10 rounded-full flex items-center justify-center transition cursor-pointer ${
+                  modal === 'group'
+                    ? 'bg-[#d9fdd3] text-[#008069] dark:bg-[#0a332c] dark:text-[#00a884]'
+                    : 'text-[#54656f] dark:text-[#aebac1] hover:bg-black/5 dark:hover:bg-white/10'
+                }`}
+              >
+                <Users className="w-5 h-5" />
+              </button>
 
-          <button
-            type="button"
-            title="Broadcast Lists (1-to-1)"
-            onClick={() => setModal('broadcast')}
-            className={`w-10 h-10 rounded-full flex items-center justify-center transition cursor-pointer ${
-              modal === 'broadcast'
-                ? 'bg-[#d9fdd3] text-[#008069] dark:bg-[#0a332c] dark:text-[#00a884]'
-                : 'text-[#54656f] dark:text-[#aebac1] hover:bg-black/5 dark:hover:bg-white/10'
-            }`}
-          >
-            <Megaphone className="w-5 h-5" />
-          </button>
+              <button
+                type="button"
+                title="Broadcast Lists (1-to-1)"
+                onClick={() => setModal('broadcast')}
+                className={`w-10 h-10 rounded-full flex items-center justify-center transition cursor-pointer ${
+                  modal === 'broadcast'
+                    ? 'bg-[#d9fdd3] text-[#008069] dark:bg-[#0a332c] dark:text-[#00a884]'
+                    : 'text-[#54656f] dark:text-[#aebac1] hover:bg-black/5 dark:hover:bg-white/10'
+                }`}
+              >
+                <Megaphone className="w-5 h-5" />
+              </button>
+            </>
+          )}
         </div>
 
         <div className="flex flex-col items-center gap-2">
+          {user.role === 'admin' && (
+            <button
+              type="button"
+              title="Add & Manage Members"
+              onClick={() => setModal('admin_members')}
+              className={`w-10 h-10 rounded-full flex items-center justify-center transition cursor-pointer ${
+                modal === 'admin_members'
+                  ? 'bg-[#d9fdd3] text-[#008069] dark:bg-[#0a332c] dark:text-[#00a884]'
+                  : 'text-[#54656f] dark:text-[#aebac1] hover:bg-black/5 dark:hover:bg-white/10'
+              }`}
+            >
+              <ShieldCheck className="w-5 h-5" />
+            </button>
+          )}
           <button
             type="button"
             title={theme === 'dark' ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
@@ -461,31 +479,35 @@ export function App() {
             {theme === 'dark' ? <Sun className="w-5 h-5" /> : <Moon className="w-5 h-5" />}
           </button>
 
-          <button
-            type="button"
-            title="Developer API & Webhooks"
-            onClick={() => setModal('api')}
-            className={`w-10 h-10 rounded-full flex items-center justify-center transition cursor-pointer ${
-              modal === 'api'
-                ? 'bg-[#d9fdd3] text-[#008069] dark:bg-[#0a332c] dark:text-[#00a884]'
-                : 'text-[#54656f] dark:text-[#aebac1] hover:bg-black/5 dark:hover:bg-white/10'
-            }`}
-          >
-            <KeyRound className="w-5 h-5" />
-          </button>
+          {user.role !== 'member' && (
+            <>
+              <button
+                type="button"
+                title="Developer API & Webhooks"
+                onClick={() => setModal('api')}
+                className={`w-10 h-10 rounded-full flex items-center justify-center transition cursor-pointer ${
+                  modal === 'api'
+                    ? 'bg-[#d9fdd3] text-[#008069] dark:bg-[#0a332c] dark:text-[#00a884]'
+                    : 'text-[#54656f] dark:text-[#aebac1] hover:bg-black/5 dark:hover:bg-white/10'
+                }`}
+              >
+                <KeyRound className="w-5 h-5" />
+              </button>
 
-          <button
-            type="button"
-            title={`${user.display_name} (@${user.username}) · Profile`}
-            onClick={() => setModal('profile')}
-            className="relative p-0.5 rounded-full hover:ring-2 hover:ring-[#00a884] transition cursor-pointer"
-          >
-            <Avatar label={user.display_name} avatarUrl={user.avatar_url} size="sm" />
-            <span
-              title={`Connection: ${socketStatus}`}
-              className={`absolute bottom-0 right-0 h-2.5 w-2.5 rounded-full ring-2 ring-[#f0f2f5] dark:ring-[#202c33] ${railStatusDot}`}
-            />
-          </button>
+              <button
+                type="button"
+                title={`${user.display_name} (@${user.username}) · Profile`}
+                onClick={() => setModal('profile')}
+                className="relative p-0.5 rounded-full hover:ring-2 hover:ring-[#00a884] transition cursor-pointer"
+              >
+                <Avatar label={user.display_name} avatarUrl={user.avatar_url} size="sm" />
+                <span
+                  title={`Connection: ${socketStatus}`}
+                  className={`absolute bottom-0 right-0 h-2.5 w-2.5 rounded-full ring-2 ring-[#f0f2f5] dark:ring-[#202c33] ${railStatusDot}`}
+                />
+              </button>
+            </>
+          )}
         </div>
       </nav>
 
@@ -506,6 +528,7 @@ export function App() {
           onDeleteConversation={(id) => void handleDeleteConversation(id)}
           onOpenDevAPI={() => setModal('api')}
           onOpenProfile={() => setModal('profile')}
+          onOpenAdminMembers={() => setModal('admin_members')}
           onLogout={handleLogout}
         />
       </div>
@@ -521,7 +544,10 @@ export function App() {
           onMessageUpdated={handleMessageUpdated}
           onMessagesDeleted={handleMessagesDeleted}
           onRequestForward={(ids) => setForwardMsgIds(ids)}
-          onOpenDrawer={(tab) => setDrawerTab((prev) => (prev === tab ? null : tab))}
+          onOpenDrawer={(tab) => {
+            if (user.role === 'member' && (tab === 'members' || tab === 'vault')) return;
+            setDrawerTab((prev) => (prev === tab ? null : tab));
+          }}
           onPinConversation={(id, pinned) => void handlePinConversation(id, pinned)}
           onDeleteConversation={(id) => void handleDeleteConversation(id)}
         />
@@ -537,7 +563,7 @@ export function App() {
         </div>
       )}
 
-      {activeConv && drawerTab && (
+      {activeConv && drawerTab && !(user.role === 'member' && (drawerTab === 'members' || drawerTab === 'vault')) && (
         <RightDrawer
           tab={drawerTab}
           conversation={activeConv}
@@ -562,7 +588,7 @@ export function App() {
         <StatusModal currentUser={user} onClose={() => setModal(null)} />
       )}
       {modal === 'api' && <DeveloperAPIModal onClose={() => setModal(null)} />}
-      {modal === 'profile' && (
+      {modal === 'profile' && user.role !== 'member' && (
         <ProfileModal
           user={user}
           theme={theme}
@@ -570,6 +596,9 @@ export function App() {
           onUserUpdated={setUser}
           onClose={() => setModal(null)}
         />
+      )}
+      {modal === 'admin_members' && user.role === 'admin' && (
+        <AdminMembersModal onClose={() => setModal(null)} />
       )}
       {forwardMsgIds && (
         <ForwardModal

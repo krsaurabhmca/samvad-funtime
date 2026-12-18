@@ -116,46 +116,12 @@ func NewRouter(d Dependencies) http.Handler {
 			r.Use(d.AuthSvc.Middleware)
 
 			r.Get("/me", d.AuthH.Me)
-			r.Patch("/me", d.AuthH.UpdateProfile)
-			r.Put("/me", d.AuthH.UpdateProfile)
-			r.Post("/me/avatar", d.StorageH.UploadAvatar)
-			r.Post("/me/password", d.AuthH.ChangePassword)
 			r.Post("/push-tokens", d.AuthH.RegisterPushToken)
 			r.Delete("/push-tokens", d.AuthH.DeletePushToken)
-			r.Get("/users", d.AuthH.SearchUsers)
-			r.Get("/contacts", d.AuthH.ListContacts)
 
-			// Developer API Keys & Webhooks
-			r.Get("/api-keys", d.AuthH.ListAPIKeys)
-			r.Post("/api-keys", d.AuthH.CreateAPIKey)
-			r.Delete("/api-keys/{id}", d.AuthH.RevokeAPIKey)
-
-			r.Get("/webhooks", d.AuthH.ListWebhooks)
-			r.Post("/webhooks", d.AuthH.CreateWebhook)
-			r.Delete("/webhooks/{id}", d.AuthH.DeleteWebhook)
-
-			// 1-to-1, Group & Broadcast Conversations
+			// Existing Chat & Messaging Routes (allowed for all accounts including Employee 'member')
 			r.Get("/conversations", d.ChatH.ListConversations)
-			r.Post("/conversations/direct", d.ChatH.CreateOrGetDirect)
-			r.Post("/conversations/group", d.ChatH.CreateGroup)
-			r.Post("/conversations/broadcast", d.ChatH.CreateBroadcast)
 			r.Get("/conversations/{id}", d.ChatH.GetConversation)
-			r.Patch("/conversations/{id}", d.ChatH.UpdateConversation)
-			r.Put("/conversations/{id}", d.ChatH.UpdateConversation)
-			r.Delete("/conversations/{id}", d.ChatH.DeleteConversation)
-			r.Post("/conversations/{id}/pin", d.ChatH.PinConversation)
-			r.Post("/conversations/{id}/avatar", d.StorageH.UploadConversationAvatar)
-			r.Post("/conversations/{id}/members", d.ChatH.AddGroupMember)
-			r.Patch("/conversations/{id}/members/{userId}", d.ChatH.UpdateGroupMemberRole)
-			r.Delete("/conversations/{id}/members/{userId}", d.ChatH.RemoveGroupMember)
-
-			// 24h Statuses
-			r.Get("/statuses", d.ChatH.ListStatuses)
-			r.Post("/statuses", d.ChatH.CreateStatus)
-			r.Post("/statuses/media", d.StorageH.UploadStatusMedia)
-			r.Post("/statuses/{id}/view", d.ChatH.ViewStatus)
-			r.Get("/statuses/{id}/views", d.ChatH.GetStatusViewers)
-			r.Delete("/statuses/{id}", d.ChatH.DeleteStatus)
 
 			// Messages & Read Receipts
 			r.Get("/conversations/{id}/messages", d.ChatH.ListMessages)
@@ -171,13 +137,65 @@ func NewRouter(d Dependencies) http.Handler {
 			r.Patch("/messages/{id}", d.ChatH.EditMessage)
 			r.Delete("/messages/{id}", d.ChatH.DeleteSingleMessage)
 
-			// Documents & Files Vault
+			// Media Uploads & Downloads + Link Preview
 			r.Post("/documents", d.StorageH.UploadDocument)
 			r.Get("/documents/{id}", d.StorageH.DownloadDocument)
-			r.Get("/conversations/{id}/documents", d.StorageH.ListConversationDocuments)
-
-			// Link Preview
 			r.Get("/link-preview", d.PreviewH.GetPreview)
+
+			// Full Account Features (blocked for Employee 'member' accounts)
+			r.Group(func(r chi.Router) {
+				r.Use(d.AuthSvc.RequireNonMember)
+
+				r.Get("/users", d.AuthH.SearchUsers)
+				r.Get("/contacts", d.AuthH.ListContacts)
+				r.Post("/conversations/direct", d.ChatH.CreateOrGetDirect)
+
+				r.Patch("/me", d.AuthH.UpdateProfile)
+				r.Put("/me", d.AuthH.UpdateProfile)
+				r.Post("/me/avatar", d.StorageH.UploadAvatar)
+				r.Post("/me/password", d.AuthH.ChangePassword)
+
+				// Developer API Keys & Webhooks
+				r.Get("/api-keys", d.AuthH.ListAPIKeys)
+				r.Post("/api-keys", d.AuthH.CreateAPIKey)
+				r.Delete("/api-keys/{id}", d.AuthH.RevokeAPIKey)
+
+				r.Get("/webhooks", d.AuthH.ListWebhooks)
+				r.Post("/webhooks", d.AuthH.CreateWebhook)
+				r.Delete("/webhooks/{id}", d.AuthH.DeleteWebhook)
+
+				// Group, Broadcast & Conversation Management
+				r.Post("/conversations/group", d.ChatH.CreateGroup)
+				r.Post("/conversations/broadcast", d.ChatH.CreateBroadcast)
+				r.Patch("/conversations/{id}", d.ChatH.UpdateConversation)
+				r.Put("/conversations/{id}", d.ChatH.UpdateConversation)
+				r.Delete("/conversations/{id}", d.ChatH.DeleteConversation)
+				r.Post("/conversations/{id}/pin", d.ChatH.PinConversation)
+				r.Post("/conversations/{id}/avatar", d.StorageH.UploadConversationAvatar)
+				r.Post("/conversations/{id}/members", d.ChatH.AddGroupMember)
+				r.Patch("/conversations/{id}/members/{userId}", d.ChatH.UpdateGroupMemberRole)
+				r.Delete("/conversations/{id}/members/{userId}", d.ChatH.RemoveGroupMember)
+
+				// 24h Statuses
+				r.Get("/statuses", d.ChatH.ListStatuses)
+				r.Post("/statuses", d.ChatH.CreateStatus)
+				r.Post("/statuses/media", d.StorageH.UploadStatusMedia)
+				r.Post("/statuses/{id}/view", d.ChatH.ViewStatus)
+				r.Get("/statuses/{id}/views", d.ChatH.GetStatusViewers)
+				r.Delete("/statuses/{id}", d.ChatH.DeleteStatus)
+
+				// Vault Listing
+				r.Get("/conversations/{id}/documents", d.StorageH.ListConversationDocuments)
+			})
+
+			// Admin Managed Members
+			r.Route("/admin", func(r chi.Router) {
+				r.Use(d.AuthSvc.RequireAdmin)
+				r.Get("/members", d.AuthH.ListManagedMembers)
+				r.Post("/members", d.AuthH.CreateManagedMember)
+				r.Patch("/members/{id}", d.AuthH.UpdateManagedMember)
+				r.Delete("/members/{id}", d.AuthH.DeleteManagedMember)
+			})
 		})
 	})
 

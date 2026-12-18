@@ -6,6 +6,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -45,6 +46,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -54,6 +56,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -70,6 +73,7 @@ import com.funtime.chat.ui.components.AvatarView
 import com.funtime.chat.ui.components.NetworkImage
 import com.funtime.chat.ui.theme.LocalFuntimeColors
 import com.funtime.chat.ui.theme.bottomImeAndNavPadding
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 @Composable
@@ -90,6 +94,8 @@ fun StatusScreen(
     var viewerIndex by remember { mutableIntStateOf(0) }
     var viewersOpen by remember { mutableStateOf(false) }
     var viewersList by remember { mutableStateOf<List<StatusViewer>>(emptyList()) }
+    var storyProgress by remember { mutableFloatStateOf(0f) }
+    var isHolding by remember { mutableStateOf(false) }
 
     fun refresh() {
         scope.launch {
@@ -108,6 +114,26 @@ fun StatusScreen(
     }
 
     val activeStatus = viewerGroup?.getOrNull(viewerIndex)
+    LaunchedEffect(activeStatus?.id, viewerIndex) {
+        storyProgress = 0f
+    }
+
+    LaunchedEffect(activeStatus?.id, viewerIndex, viewerGroup, isHolding, viewersOpen) {
+        val group = viewerGroup ?: return@LaunchedEffect
+        if (activeStatus == null || isHolding || viewersOpen) return@LaunchedEffect
+        while (storyProgress < 1f) {
+            delay(50)
+            storyProgress = (storyProgress + 0.01f).coerceAtMost(1f)
+        }
+        if (viewerIndex < group.lastIndex) {
+            viewerIndex += 1
+            storyProgress = 0f
+        } else {
+            viewerGroup = null
+            storyProgress = 0f
+        }
+    }
+
     LaunchedEffect(activeStatus?.id, viewersOpen) {
         val st = activeStatus ?: return@LaunchedEffect
         if (st.userId != currentUser.id) {
@@ -148,7 +174,7 @@ fun StatusScreen(
                 .bottomImeAndNavPadding()
         ) {
             Column(modifier = Modifier.fillMaxSize()) {
-                // Progress indicators
+                // Animated Progress Indicators
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -156,13 +182,28 @@ fun StatusScreen(
                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     group.forEachIndexed { idx, _ ->
+                        val frac = when {
+                            idx < viewerIndex -> 1f
+                            idx == viewerIndex -> storyProgress.coerceIn(0f, 1f)
+                            else -> 0f
+                        }
                         Box(
                             modifier = Modifier
                                 .weight(1f)
                                 .height(3.dp)
                                 .clip(RoundedCornerShape(999.dp))
-                                .background(if (idx <= viewerIndex) Color.White else Color.White.copy(alpha = 0.35f))
-                        )
+                                .background(Color.White.copy(alpha = 0.35f))
+                        ) {
+                            if (frac > 0f) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth(frac)
+                                        .height(3.dp)
+                                        .clip(RoundedCornerShape(999.dp))
+                                        .background(Color.White)
+                                )
+                            }
+                        }
                     }
                 }
 
@@ -206,11 +247,39 @@ fun StatusScreen(
                     }
                 }
 
-                // Body
+                // Body (Hold to pause, Tap left/right to navigate)
                 Box(
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxWidth()
+                        .pointerInput(viewerIndex, group.size) {
+                            detectTapGestures(
+                                onPress = {
+                                    isHolding = true
+                                    try {
+                                        awaitRelease()
+                                    } finally {
+                                        isHolding = false
+                                    }
+                                },
+                                onTap = { offset ->
+                                    if (offset.x < size.width * 0.3f) {
+                                        if (viewerIndex > 0) {
+                                            viewerIndex -= 1
+                                            storyProgress = 0f
+                                        }
+                                    } else {
+                                        if (viewerIndex < group.lastIndex) {
+                                            viewerIndex += 1
+                                            storyProgress = 0f
+                                        } else {
+                                            viewerGroup = null
+                                            storyProgress = 0f
+                                        }
+                                    }
+                                }
+                            )
+                        }
                         .padding(20.dp),
                     contentAlignment = Alignment.Center
                 ) {

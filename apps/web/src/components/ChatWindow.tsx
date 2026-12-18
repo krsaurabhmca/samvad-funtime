@@ -529,12 +529,14 @@ export function ChatWindow({
             <button
               type="button"
               onClick={() => {
-                if (conversation.type === 'group' || conversation.type === 'broadcast') {
+                if (currentUser.role !== 'member' && (conversation.type === 'group' || conversation.type === 'broadcast')) {
                   onOpenDrawer('members');
                 }
               }}
               className={`flex items-center gap-3 min-w-0 text-left ${
-                conversation.type === 'group' || conversation.type === 'broadcast' ? 'cursor-pointer' : 'cursor-default'
+                currentUser.role !== 'member' && (conversation.type === 'group' || conversation.type === 'broadcast')
+                  ? 'cursor-pointer'
+                  : 'cursor-default'
               }`}
             >
               <Avatar
@@ -551,6 +553,8 @@ export function ChatWindow({
                     <span className="text-[#00a884] font-medium">
                       {typingNames.join(', ')} typing...
                     </span>
+                  ) : currentUser.role === 'member' && (conversation.type === 'group' || conversation.type === 'broadcast') ? (
+                    conversation.type === 'broadcast' ? 'Broadcast' : 'Group chat'
                   ) : conversation.type === 'broadcast' ? (
                     `${conversation.members.filter((m) => m.user_id !== currentUser.id).length} recipients · 1-to-1`
                   ) : conversation.type === 'group' ? (
@@ -566,15 +570,16 @@ export function ChatWindow({
           </div>
 
           <div className="flex items-center gap-1 shrink-0" ref={headerMenuRef}>
-            <button
-              type="button"
-              onClick={() => onOpenDrawer('vault')}
-              title="Shared Documents Vault"
-              className="h-9 px-3 rounded-full bg-[#00a884]/12 hover:bg-[#00a884]/20 text-xs font-semibold text-[#008069] dark:text-[#00a884] flex items-center gap-1.5 transition cursor-pointer"
-            >
-              <FolderOpen className="w-4 h-4" />
-              <span className="hidden sm:inline">Vault</span>
-            </button>
+            {currentUser.role !== 'member' && (
+              <button
+                type="button"
+                onClick={() => onOpenDrawer('vault')}
+                title="Shared Documents"
+                className="w-9 h-9 rounded-full flex items-center justify-center text-[#54656f] dark:text-[#aebac1] hover:bg-black/5 dark:hover:bg-white/10 transition cursor-pointer"
+              >
+                <FolderOpen className="w-[18px] h-[18px]" />
+              </button>
+            )}
             <button
               type="button"
               onClick={() => onOpenDrawer('search')}
@@ -583,7 +588,7 @@ export function ChatWindow({
             >
               <Search className="w-[18px] h-[18px]" />
             </button>
-            {(conversation.type === 'group' || conversation.type === 'broadcast') && (
+            {currentUser.role !== 'member' && (conversation.type === 'group' || conversation.type === 'broadcast') && (
               <button
                 type="button"
                 onClick={() => onOpenDrawer('members')}
@@ -616,7 +621,7 @@ export function ChatWindow({
                   onClick={(e) => e.stopPropagation()}
                   className="absolute right-0 top-11 z-40 w-52 rounded-xl border border-slate-200/90 dark:border-slate-700/80 bg-white dark:bg-[#233138] py-1.5 shadow-xl text-[13px] text-[#111b21] dark:text-[#e9edef]"
                 >
-                  {(conversation.type === 'group' || conversation.type === 'broadcast') && (
+                  {currentUser.role !== 'member' && (conversation.type === 'group' || conversation.type === 'broadcast') && (
                     <button
                       type="button"
                       onClick={() => {
@@ -640,32 +645,36 @@ export function ChatWindow({
                     <CheckSquare className="w-4 h-4 text-[#54656f] dark:text-[#aebac1]" />
                     Select messages
                   </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setHeaderMenuOpen(false);
-                      onOpenDrawer('vault');
-                    }}
-                    className="w-full px-4 py-2 flex items-center gap-3 hover:bg-[#f5f6f6] dark:hover:bg-[#182229] cursor-pointer text-left"
-                  >
-                    <FolderOpen className="w-4 h-4 text-[#54656f] dark:text-[#aebac1]" />
-                    Files Vault
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setHeaderMenuOpen(false);
-                      onPinConversation(conversation.id, !conversation.is_pinned);
-                    }}
-                    className="w-full px-4 py-2 flex items-center gap-3 hover:bg-[#f5f6f6] dark:hover:bg-[#182229] cursor-pointer text-left"
-                  >
-                    {conversation.is_pinned ? (
-                      <PinOff className="w-4 h-4 text-[#54656f] dark:text-[#aebac1]" />
-                    ) : (
-                      <Pin className="w-4 h-4 text-[#00a884]" />
-                    )}
-                    {conversation.is_pinned ? 'Unpin chat' : 'Pin chat'}
-                  </button>
+                  {currentUser.role !== 'member' && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setHeaderMenuOpen(false);
+                          onOpenDrawer('vault');
+                        }}
+                        className="w-full px-4 py-2 flex items-center gap-3 hover:bg-[#f5f6f6] dark:hover:bg-[#182229] cursor-pointer text-left"
+                      >
+                        <FolderOpen className="w-4 h-4 text-[#54656f] dark:text-[#aebac1]" />
+                        Documents
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setHeaderMenuOpen(false);
+                          onPinConversation(conversation.id, !conversation.is_pinned);
+                        }}
+                        className="w-full px-4 py-2 flex items-center gap-3 hover:bg-[#f5f6f6] dark:hover:bg-[#182229] cursor-pointer text-left"
+                      >
+                        {conversation.is_pinned ? (
+                          <PinOff className="w-4 h-4 text-[#54656f] dark:text-[#aebac1]" />
+                        ) : (
+                          <Pin className="w-4 h-4 text-[#00a884]" />
+                        )}
+                        {conversation.is_pinned ? 'Unpin chat' : 'Pin chat'}
+                      </button>
+                    </>
+                  )}
                   <button
                     type="button"
                     onClick={() => {
@@ -677,18 +686,22 @@ export function ChatWindow({
                     <X className="w-4 h-4 text-[#54656f] dark:text-[#aebac1]" />
                     Close chat
                   </button>
-                  <div className="my-1 border-t border-slate-200 dark:border-slate-700/70" />
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setHeaderMenuOpen(false);
-                      setConfirmDeleteChat(true);
-                    }}
-                    className="w-full px-4 py-2 flex items-center gap-3 text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/30 cursor-pointer text-left"
-                  >
-                    <Trash2 className="w-4 h-4" />
-                    Delete chat
-                  </button>
+                  {currentUser.role !== 'member' && (
+                    <>
+                      <div className="my-1 border-t border-slate-200 dark:border-slate-700/70" />
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setHeaderMenuOpen(false);
+                          setConfirmDeleteChat(true);
+                        }}
+                        className="w-full px-4 py-2 flex items-center gap-3 text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/30 cursor-pointer text-left"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                        Delete chat
+                      </button>
+                    </>
+                  )}
                 </div>
               )}
             </div>
@@ -706,8 +719,9 @@ export function ChatWindow({
         ) : (
           messages.map((m) => {
             const mine = m.sender_id === currentUser.id;
-            const canDelete = mine || isGroupAdmin;
-            const canEdit = mine && m.type !== 'system';
+            const within10Min = Date.now() - new Date(m.created_at).getTime() <= 10 * 60 * 1000;
+            const canDelete = (mine || isGroupAdmin) && within10Min;
+            const canEdit = mine && m.type !== 'system' && within10Min;
             const isSelected = selectedIds.includes(m.id);
             const att = m.attachment;
             const isImage = att ? isImageAttachment(att.mime_type, att.file_name) : false;

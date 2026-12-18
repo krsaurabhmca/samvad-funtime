@@ -202,7 +202,7 @@ func buildNotificationTitleBody(data map[string]string) (string, string) {
 		sender = strings.TrimSpace(data["sender_username"])
 	}
 	if sender == "" {
-		sender = "Samvad"
+		sender = "Funtime"
 	}
 	convTitle := strings.TrimSpace(data["conversation_title"])
 	title := sender

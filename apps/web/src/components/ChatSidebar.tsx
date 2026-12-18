@@ -12,6 +12,7 @@ import {
   Pin,
   PinOff,
   Search,
+  ShieldCheck,
   Sun,
   Trash2,
   UserCog,
@@ -45,6 +46,7 @@ interface ChatSidebarProps {
   onDeleteConversation: (convId: number) => void;
   onOpenDevAPI: () => void;
   onOpenProfile: () => void;
+  onOpenAdminMembers: () => void;
   onLogout: () => void;
 }
 
@@ -64,8 +66,11 @@ export function ChatSidebar({
   onDeleteConversation,
   onOpenDevAPI,
   onOpenProfile,
+  onOpenAdminMembers,
   onLogout,
 }: ChatSidebarProps) {
+  const isMember = currentUser.role === 'member';
+  const isAdmin = currentUser.role === 'admin';
   const [filter, setFilter] = useState('');
   const [kindFilter, setKindFilter] = useState<'all' | 'unread' | 'direct' | 'group' | 'broadcast'>('all');
   const [headerMenuOpen, setHeaderMenuOpen] = useState(false);
@@ -131,23 +136,27 @@ export function ChatSidebar({
 
         {/* Clean Spaced Action Icons (New Chat + Mobile Status + Overflow Menu) */}
         <div className="flex items-center gap-1 shrink-0" ref={headerMenuRef}>
-          <button
-            type="button"
-            title="Status Updates"
-            onClick={onOpenStatuses}
-            className="md:hidden w-9 h-9 rounded-full flex items-center justify-center text-[#54656f] dark:text-[#aebac1] hover:bg-black/5 dark:hover:bg-white/10 transition cursor-pointer"
-          >
-            <CircleDot className="w-[19px] h-[19px]" />
-          </button>
+          {!isMember && (
+            <button
+              type="button"
+              title="Status Updates"
+              onClick={onOpenStatuses}
+              className="md:hidden w-9 h-9 rounded-full flex items-center justify-center text-[#54656f] dark:text-[#aebac1] hover:bg-black/5 dark:hover:bg-white/10 transition cursor-pointer"
+            >
+              <CircleDot className="w-[19px] h-[19px]" />
+            </button>
+          )}
 
-          <button
-            type="button"
-            title="New Chat"
-            onClick={onOpenNewDirect}
-            className="w-9 h-9 rounded-full flex items-center justify-center text-[#54656f] dark:text-[#aebac1] hover:bg-black/5 dark:hover:bg-white/10 transition cursor-pointer"
-          >
-            <MessageSquarePlus className="w-[19px] h-[19px]" />
-          </button>
+          {!isMember && (
+            <button
+              type="button"
+              title="New Chat"
+              onClick={onOpenNewDirect}
+              className="w-9 h-9 rounded-full flex items-center justify-center text-[#54656f] dark:text-[#aebac1] hover:bg-black/5 dark:hover:bg-white/10 transition cursor-pointer"
+            >
+              <MessageSquarePlus className="w-[19px] h-[19px]" />
+            </button>
+          )}
 
           <div className="relative">
             <button
@@ -171,50 +180,67 @@ export function ChatSidebar({
                 onClick={(e) => e.stopPropagation()}
                 className="absolute right-0 top-11 z-40 w-56 rounded-xl border border-slate-200/90 dark:border-slate-700/80 bg-white dark:bg-[#233138] py-1.5 shadow-xl text-[13px] text-[#111b21] dark:text-[#e9edef]"
               >
-                <button
-                  type="button"
-                  onClick={() => {
-                    setHeaderMenuOpen(false);
-                    onOpenNewGroup();
-                  }}
-                  className="w-full px-4 py-2.5 flex items-center gap-3 hover:bg-[#f5f6f6] dark:hover:bg-[#182229] cursor-pointer text-left"
-                >
-                  <Users className="w-4 h-4 text-[#54656f] dark:text-[#aebac1]" />
-                  New group
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setHeaderMenuOpen(false);
-                    onOpenNewBroadcast();
-                  }}
-                  className="w-full px-4 py-2.5 flex items-center gap-3 hover:bg-[#f5f6f6] dark:hover:bg-[#182229] cursor-pointer text-left"
-                >
-                  <Megaphone className="w-4 h-4 text-[#54656f] dark:text-[#aebac1]" />
-                  New broadcast list
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setHeaderMenuOpen(false);
-                    onOpenStatuses();
-                  }}
-                  className="w-full px-4 py-2.5 flex items-center gap-3 hover:bg-[#f5f6f6] dark:hover:bg-[#182229] cursor-pointer text-left"
-                >
-                  <CircleDot className="w-4 h-4 text-[#00a884]" />
-                  Status updates
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setHeaderMenuOpen(false);
-                    onOpenProfile();
-                  }}
-                  className="w-full px-4 py-2.5 flex items-center gap-3 hover:bg-[#f5f6f6] dark:hover:bg-[#182229] cursor-pointer text-left"
-                >
-                  <UserCog className="w-4 h-4 text-[#54656f] dark:text-[#aebac1]" />
-                  Profile &amp; settings
-                </button>
+                {!isMember && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setHeaderMenuOpen(false);
+                        onOpenNewGroup();
+                      }}
+                      className="w-full px-4 py-2.5 flex items-center gap-3 hover:bg-[#f5f6f6] dark:hover:bg-[#182229] cursor-pointer text-left"
+                    >
+                      <Users className="w-4 h-4 text-[#54656f] dark:text-[#aebac1]" />
+                      New group
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setHeaderMenuOpen(false);
+                        onOpenNewBroadcast();
+                      }}
+                      className="w-full px-4 py-2.5 flex items-center gap-3 hover:bg-[#f5f6f6] dark:hover:bg-[#182229] cursor-pointer text-left"
+                    >
+                      <Megaphone className="w-4 h-4 text-[#54656f] dark:text-[#aebac1]" />
+                      New broadcast list
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setHeaderMenuOpen(false);
+                        onOpenStatuses();
+                      }}
+                      className="w-full px-4 py-2.5 flex items-center gap-3 hover:bg-[#f5f6f6] dark:hover:bg-[#182229] cursor-pointer text-left"
+                    >
+                      <CircleDot className="w-4 h-4 text-[#00a884]" />
+                      Status updates
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setHeaderMenuOpen(false);
+                        onOpenProfile();
+                      }}
+                      className="w-full px-4 py-2.5 flex items-center gap-3 hover:bg-[#f5f6f6] dark:hover:bg-[#182229] cursor-pointer text-left"
+                    >
+                      <UserCog className="w-4 h-4 text-[#54656f] dark:text-[#aebac1]" />
+                      Profile &amp; settings
+                    </button>
+                  </>
+                )}
+                {isAdmin && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setHeaderMenuOpen(false);
+                      onOpenAdminMembers();
+                    }}
+                    className="w-full px-4 py-2.5 flex items-center gap-3 hover:bg-[#f5f6f6] dark:hover:bg-[#182229] cursor-pointer text-left"
+                  >
+                    <ShieldCheck className="w-4 h-4 text-[#00a884]" />
+                    Add &amp; Manage Members
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => {
@@ -230,17 +256,19 @@ export function ChatSidebar({
                   )}
                   {theme === 'dark' ? 'Light mode' : 'Dark mode'}
                 </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setHeaderMenuOpen(false);
-                    onOpenDevAPI();
-                  }}
-                  className="w-full px-4 py-2.5 flex items-center gap-3 hover:bg-[#f5f6f6] dark:hover:bg-[#182229] cursor-pointer text-left"
-                >
-                  <KeyRound className="w-4 h-4 text-[#54656f] dark:text-[#aebac1]" />
-                  Developer API
-                </button>
+                {!isMember && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setHeaderMenuOpen(false);
+                      onOpenDevAPI();
+                    }}
+                    className="w-full px-4 py-2.5 flex items-center gap-3 hover:bg-[#f5f6f6] dark:hover:bg-[#182229] cursor-pointer text-left"
+                  >
+                    <KeyRound className="w-4 h-4 text-[#54656f] dark:text-[#aebac1]" />
+                    Developer API
+                  </button>
+                )}
                 <div className="my-1 border-t border-slate-200 dark:border-slate-700/70" />
                 <button
                   type="button"
@@ -302,22 +330,24 @@ export function ChatSidebar({
             <p className="text-xs text-[#667781] dark:text-[#8696a0]">
               No conversations found.
             </p>
-            <div className="flex justify-center gap-2">
-              <button
-                type="button"
-                onClick={onOpenNewDirect}
-                className="px-3.5 py-1.5 rounded-full bg-[#00a884] hover:bg-[#008f72] text-xs font-semibold text-white cursor-pointer"
-              >
-                New Chat
-              </button>
-              <button
-                type="button"
-                onClick={onOpenNewGroup}
-                className="px-3.5 py-1.5 rounded-full bg-[#f0f2f5] dark:bg-[#202c33] hover:bg-[#e9edef] dark:hover:bg-[#2a3942] text-xs font-semibold text-[#111b21] dark:text-[#e9edef] cursor-pointer"
-              >
-                New Group
-              </button>
-            </div>
+            {!isMember && (
+              <div className="flex justify-center gap-2">
+                <button
+                  type="button"
+                  onClick={onOpenNewDirect}
+                  className="px-3.5 py-1.5 rounded-full bg-[#00a884] hover:bg-[#008f72] text-xs font-semibold text-white cursor-pointer"
+                >
+                  New Chat
+                </button>
+                <button
+                  type="button"
+                  onClick={onOpenNewGroup}
+                  className="px-3.5 py-1.5 rounded-full bg-[#f0f2f5] dark:bg-[#202c33] hover:bg-[#e9edef] dark:hover:bg-[#2a3942] text-xs font-semibold text-[#111b21] dark:text-[#e9edef] cursor-pointer"
+                >
+                  New Group
+                </button>
+              </div>
+            )}
           </div>
         ) : (
           filtered.map((conv) => {
@@ -339,6 +369,7 @@ export function ChatSidebar({
             }
 
             function handleTouchEnd(e: TouchEvent<HTMLDivElement>) {
+              if (isMember) return;
               const start = swipeStartRef.current;
               swipeStartRef.current = null;
               if (!start || start.convId !== conv.id || e.changedTouches.length !== 1) return;
@@ -433,6 +464,7 @@ export function ChatSidebar({
                           </span>
                         )}
                         {/* WhatsApp Row Chevron Dropdown */}
+                        {!isMember && (
                         <div className="relative">
                           <button
                             type="button"
@@ -482,6 +514,7 @@ export function ChatSidebar({
                             </div>
                           )}
                         </div>
+                        )}
                       </div>
                     </div>
                   </div>

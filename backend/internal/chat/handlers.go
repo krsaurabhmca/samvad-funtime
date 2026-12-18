@@ -77,6 +77,19 @@ type markReadReq struct {
 	MessageID uint64 `json:"message_id"`
 }
 
+func redactGroupMembersForEmployee(userID uint64, conv Conversation) Conversation {
+	if conv.Type == "group" || conv.Type == "broadcast" {
+		filtered := make([]Member, 0, 1)
+		for _, m := range conv.Members {
+			if m.UserID == userID {
+				filtered = append(filtered, m)
+			}
+		}
+		conv.Members = filtered
+	}
+	return conv
+}
+
 // ListConversations returns all 1-to-1 and group chats for the authenticated user.
 func (h *Handlers) ListConversations(w http.ResponseWriter, r *http.Request) {
 	p, _ := auth.FromContext(r.Context())
@@ -84,6 +97,11 @@ func (h *Handlers) ListConversations(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		httpx.WriteError(w, http.StatusInternalServerError, "failed to load conversations")
 		return
+	}
+	if p.Role == "member" {
+		for i := range convs {
+			convs[i] = redactGroupMembersForEmployee(p.UserID, convs[i])
+		}
 	}
 	httpx.WriteJSON(w, http.StatusOK, map[string]any{"conversations": convs})
 }
@@ -241,6 +259,9 @@ func (h *Handlers) GetConversation(w http.ResponseWriter, r *http.Request) {
 		writeServiceErr(w, err)
 		return
 	}
+	if p.Role == "member" {
+		conv = redactGroupMembersForEmployee(p.UserID, conv)
+	}
 	httpx.WriteJSON(w, http.StatusOK, map[string]any{"conversation": conv})
 }
 
@@ -265,6 +286,9 @@ func (h *Handlers) AddGroupMember(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		writeServiceErr(w, err)
 		return
+	}
+	if p.Role == "member" {
+		conv = redactGroupMembersForEmployee(p.UserID, conv)
 	}
 	httpx.WriteJSON(w, http.StatusOK, map[string]any{"conversation": conv})
 }
@@ -518,6 +542,8 @@ func writeServiceErr(w http.ResponseWriter, err error) {
 	case errors.Is(err, ErrForbidden):
 		httpx.WriteError(w, http.StatusForbidden, err.Error())
 	case errors.Is(err, ErrNotAdmin):
+		httpx.WriteError(w, http.StatusForbidden, err.Error())
+	case errors.Is(err, ErrWindowExpired):
 		httpx.WriteError(w, http.StatusForbidden, err.Error())
 	case errors.Is(err, ErrNotFound):
 		httpx.WriteError(w, http.StatusNotFound, err.Error())

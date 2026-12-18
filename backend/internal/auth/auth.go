@@ -27,6 +27,7 @@ type Principal struct {
 	Username string
 	AuthType string // "jwt" or "api_key"
 	Scopes   string
+	Role     string
 }
 
 // User is the public user profile returned by APIs.
@@ -37,6 +38,8 @@ type User struct {
 	Email       *string    `json:"email,omitempty"`
 	Mobile      *string    `json:"mobile,omitempty"`
 	AvatarURL   *string    `json:"avatar_url,omitempty"`
+	Role        string     `json:"role"`
+	CreatedBy   *uint64    `json:"created_by,omitempty"`
 	LastSeenAt  *time.Time `json:"last_seen_at,omitempty"`
 	CreatedAt   time.Time  `json:"created_at"`
 }
@@ -72,6 +75,7 @@ type Service struct {
 	db        *sql.DB
 	jwtSecret []byte
 	jwtTTL    time.Duration
+	adminSet  map[string]struct{}
 }
 
 // NewService creates a new auth Service.
@@ -80,7 +84,67 @@ func NewService(database *sql.DB, jwtSecret string, jwtTTL time.Duration) *Servi
 		db:        database,
 		jwtSecret: []byte(jwtSecret),
 		jwtTTL:    jwtTTL,
+		adminSet:  make(map[string]struct{}),
 	}
+}
+
+// SetAdminIdentifiers configures usernames/mobiles that are always granted admin role.
+func (s *Service) SetAdminIdentifiers(items []string) {
+	m := make(map[string]struct{}, len(items))
+	for _, raw := range items {
+		clean := strings.ToLower(strings.TrimSpace(strings.TrimPrefix(raw, "@")))
+		if clean != "" {
+			m[clean] = struct{}{}
+		}
+	}
+	s.adminSet = m
+}
+
+// EffectiveRole resolves the caller's role taking ADMIN_USERNAMES overrides into account.
+func (s *Service) EffectiveRole(username string, mobile *string, dbRole string) string {
+	uname := strings.ToLower(strings.TrimSpace(username))
+	if _, ok := s.adminSet[uname]; ok {
+		return "admin"
+	}
+	if mobile != nil {
+		if _, ok := s.adminSet[strings.ToLower(strings.TrimSpace(*mobile))]; ok {
+			return "admin"
+		}
+	}
+	r := strings.ToLower(strings.TrimSpace(dbRole))
+	if r == "" {
+		return "user"
+	}
+	return r
+}
+
+// EnsureInitialAdmin promotes the earliest user account to admin if no admin exists yet.
+func (s *Service) EnsureInitialAdmin(ctx context.Context) {
+	if s.db == nil {
+		return
+	}
+	var adminCount int
+	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM users WHERE role = 'admin'`).Scan(&adminCount); err != nil || adminCount > 0 {
+		return
+	}
+	var firstID uint64
+	if err := s.db.QueryRowContext(ctx, `SELECT id FROM users ORDER BY id ASC LIMIT 1`).Scan(&firstID); err == nil && firstID > 0 {
+		_, _ = s.db.ExecContext(ctx, `UPDATE users SET role = 'admin' WHERE id = ?`, firstID)
+	}
+}
+
+// ResolveRole looks up the user's current effective role from MySQL.
+func (s *Service) ResolveRole(ctx context.Context, userID uint64) string {
+	if s.db == nil || userID == 0 {
+		return "user"
+	}
+	var username, dbRole string
+	var mobile *string
+	err := s.db.QueryRowContext(ctx, `SELECT username, mobile, role FROM users WHERE id = ?`, userID).Scan(&username, &mobile, &dbRole)
+	if err != nil {
+		return "user"
+	}
+	return s.EffectiveRole(username, mobile, dbRole)
 }
 
 // HashPassword hashes a plaintext password with bcrypt.
@@ -208,8 +272,47 @@ func (s *Service) Middleware(next http.Handler) http.Handler {
 			httpx.WriteError(w, http.StatusUnauthorized, "unauthorized")
 			return
 		}
+		p.Role = s.ResolveRole(r.Context(), p.UserID)
 		ctx := context.WithValue(r.Context(), principalKey, p)
 		next.ServeHTTP(w, r.WithContext(ctx))
+	})
+}
+
+// RequireNonMember blocks restricted 'member' (Employee) accounts from accessing non-chat features.
+func (s *Service) RequireNonMember(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		p, ok := FromContext(r.Context())
+		if !ok {
+			httpx.WriteError(w, http.StatusUnauthorized, "unauthorized")
+			return
+		}
+		if p.Role == "" {
+			p.Role = s.ResolveRole(r.Context(), p.UserID)
+		}
+		if p.Role == "member" {
+			httpx.WriteError(w, http.StatusForbidden, "this account can only send messages and use existing chats")
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+// RequireAdmin allows only platform administrators.
+func (s *Service) RequireAdmin(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		p, ok := FromContext(r.Context())
+		if !ok {
+			httpx.WriteError(w, http.StatusUnauthorized, "unauthorized")
+			return
+		}
+		if p.Role == "" {
+			p.Role = s.ResolveRole(r.Context(), p.UserID)
+		}
+		if p.Role != "admin" {
+			httpx.WriteError(w, http.StatusForbidden, "admin privileges required")
+			return
+		}
+		next.ServeHTTP(w, r)
 	})
 }
 

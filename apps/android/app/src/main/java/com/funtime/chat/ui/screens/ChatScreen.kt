@@ -128,6 +128,7 @@ import com.funtime.chat.model.isAudioAttachment
 import com.funtime.chat.model.isImageAttachment
 import com.funtime.chat.model.isPdfAttachment
 import com.funtime.chat.model.makeClientMsgId
+import com.funtime.chat.model.parseIsoMillis
 import com.funtime.chat.model.peerMember
 import com.funtime.chat.ui.components.AvatarView
 import com.funtime.chat.ui.components.ImageLightboxDialog
@@ -249,6 +250,7 @@ fun ChatScreen(
 
     val title = conversation.displayTitle(currentUser.id)
     val peer = conversation.peerMember(currentUser.id)
+    val isRestrictedMember = currentUser.role == "member"
     val isGroupAdmin = conversation.members.firstOrNull { it.userId == currentUser.id }?.role == "admin"
     val typingNames = typingUserIds
         .filter { it != currentUser.id }
@@ -486,11 +488,25 @@ fun ChatScreen(
                 ) {
                     Icon(Icons.AutoMirrored.Filled.Forward, contentDescription = "Forward", tint = c.headerText)
                 }
+                val deletableSelected = remember(selectedIds.toList(), messages) {
+                    val nowMs = System.currentTimeMillis()
+                    selectedIds.filter { sid ->
+                        val msg = messages.firstOrNull { it.id == sid } ?: return@filter false
+                        val owned = msg.senderId == currentUser.id || isGroupAdmin
+                        val ms = parseIsoMillis(msg.createdAt)
+                        val within10 = ms == null || (nowMs - ms) <= 10L * 60L * 1000L
+                        owned && within10
+                    }
+                }
                 IconButton(
-                    enabled = selectedIds.isNotEmpty(),
-                    onClick = { confirmDeleteIds = selectedIds.toList() }
+                    enabled = deletableSelected.isNotEmpty(),
+                    onClick = { confirmDeleteIds = deletableSelected }
                 ) {
-                    Icon(Icons.Default.Delete, contentDescription = "Delete", tint = c.headerText)
+                    Icon(
+                        Icons.Default.Delete,
+                        contentDescription = "Delete",
+                        tint = if (deletableSelected.isNotEmpty()) c.headerText else c.headerText.copy(alpha = 0.35f)
+                    )
                 }
             }
         } else {
@@ -516,7 +532,7 @@ fun ChatScreen(
                 Column(
                     modifier = Modifier
                         .weight(1f)
-                        .clickable(enabled = conversation.type == "group" || conversation.type == "broadcast") {
+                        .clickable(enabled = !isRestrictedMember && (conversation.type == "group" || conversation.type == "broadcast")) {
                             onOpenGroupSettings()
                         }
                 ) {
@@ -530,8 +546,8 @@ fun ChatScreen(
                     )
                     val subtitle = when {
                         typingNames.isNotEmpty() -> "${typingNames.joinToString(", ")} typing..."
-                        conversation.type == "broadcast" -> "${conversation.members.count { it.userId != currentUser.id }} recipients · 1-to-1"
-                        conversation.type == "group" -> "${conversation.members.size} members"
+                        conversation.type == "broadcast" -> if (isRestrictedMember) "Broadcast" else "${conversation.members.count { it.userId != currentUser.id }} recipients · 1-to-1"
+                        conversation.type == "group" -> if (isRestrictedMember) "Group chat" else "${conversation.members.size} members"
                         peer?.online == true -> "Online"
                         else -> "@${peer?.username ?: "user"}"
                     }
@@ -547,17 +563,15 @@ fun ChatScreen(
                         overflow = TextOverflow.Ellipsis
                     )
                 }
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(Color.White.copy(alpha = 0.16f))
-                        .clickable { onOpenVault() }
-                        .padding(horizontal = 9.dp, vertical = 5.dp)
-                ) {
-                    Icon(Icons.Default.FolderOpen, contentDescription = "Vault", tint = Color.White, modifier = Modifier.size(14.dp))
-                    Text("Vault", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                if (!isRestrictedMember) {
+                    IconButton(onClick = { onOpenVault() }, modifier = Modifier.size(36.dp)) {
+                        Icon(
+                            Icons.Default.FolderOpen,
+                            contentDescription = "Documents",
+                            tint = c.headerText,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
                 }
                 Box {
                     IconButton(onClick = { headerMenuOpen = true }, modifier = Modifier.size(36.dp)) {
@@ -568,7 +582,7 @@ fun ChatScreen(
                         onDismissRequest = { headerMenuOpen = false },
                         containerColor = c.card
                     ) {
-                        if (conversation.type == "group" || conversation.type == "broadcast") {
+                        if (!isRestrictedMember && (conversation.type == "group" || conversation.type == "broadcast")) {
                             DropdownMenuItem(
                                 text = {
                                     Text(
@@ -591,30 +605,32 @@ fun ChatScreen(
                                 selectMode = true
                             }
                         )
-                        DropdownMenuItem(
-                            text = { Text("Files Vault", color = c.text) },
-                            leadingIcon = { Icon(Icons.Default.FolderOpen, contentDescription = null, tint = c.accent) },
-                            onClick = {
-                                headerMenuOpen = false
-                                onOpenVault()
-                            }
-                        )
-                        DropdownMenuItem(
-                            text = { Text(if (conversation.isPinned) "Unpin chat" else "Pin chat", color = c.text) },
-                            leadingIcon = { Icon(Icons.Default.PushPin, contentDescription = null, tint = c.textMuted) },
-                            onClick = {
-                                headerMenuOpen = false
-                                onPinConversation(!conversation.isPinned)
-                            }
-                        )
-                        DropdownMenuItem(
-                            text = { Text("Delete chat", color = c.danger) },
-                            leadingIcon = { Icon(Icons.Default.Delete, contentDescription = null, tint = c.danger) },
-                            onClick = {
-                                headerMenuOpen = false
-                                confirmDeleteChat = true
-                            }
-                        )
+                        if (!isRestrictedMember) {
+                            DropdownMenuItem(
+                                text = { Text("Documents", color = c.text) },
+                                leadingIcon = { Icon(Icons.Default.FolderOpen, contentDescription = null, tint = c.accent) },
+                                onClick = {
+                                    headerMenuOpen = false
+                                    onOpenVault()
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = { Text(if (conversation.isPinned) "Unpin chat" else "Pin chat", color = c.text) },
+                                leadingIcon = { Icon(Icons.Default.PushPin, contentDescription = null, tint = c.textMuted) },
+                                onClick = {
+                                    headerMenuOpen = false
+                                    onPinConversation(!conversation.isPinned)
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Delete chat", color = c.danger) },
+                                leadingIcon = { Icon(Icons.Default.Delete, contentDescription = null, tint = c.danger) },
+                                onClick = {
+                                    headerMenuOpen = false
+                                    confirmDeleteChat = true
+                                }
+                            )
+                        }
                     }
                 }
             }
@@ -1332,8 +1348,10 @@ fun ChatScreen(
     actionMsg?.let { m ->
         BackHandler { actionMsg = null }
         val mine = m.senderId == currentUser.id
-        val canEdit = mine && m.type != "system" && m.type != "audio"
-        val canDelete = mine || isGroupAdmin
+        val createdMs = parseIsoMillis(m.createdAt)
+        val within10Min = createdMs == null || (System.currentTimeMillis() - createdMs) <= 10L * 60L * 1000L
+        val canEdit = mine && m.type != "system" && m.type != "audio" && within10Min
+        val canDelete = (mine || isGroupAdmin) && within10Min
         Box(
             modifier = Modifier
                 .fillMaxSize()

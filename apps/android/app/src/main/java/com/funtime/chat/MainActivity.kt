@@ -42,6 +42,7 @@ import com.funtime.chat.ui.screens.AuthScreen
 import com.funtime.chat.ui.screens.ChatScreen
 import com.funtime.chat.ui.screens.ConversationsScreen
 import com.funtime.chat.ui.screens.GroupSettingsScreen
+import com.funtime.chat.ui.screens.ManageMembersScreen
 import com.funtime.chat.ui.screens.ProfileScreen
 import com.funtime.chat.ui.screens.StatusScreen
 import com.funtime.chat.ui.screens.VaultScreen
@@ -106,10 +107,42 @@ class MainActivity : ComponentActivity() {
             var statusOpen by remember { mutableStateOf(false) }
             var groupSettingsOpen by remember { mutableStateOf(false) }
             var vaultOpen by remember { mutableStateOf(false) }
+            var adminMembersOpen by remember { mutableStateOf(false) }
 
             val messagesByConv = remember { mutableStateMapOf<Long, List<Message>>() }
             val typingByConv = remember { mutableStateMapOf<Long, List<Long>>() }
             val scope = rememberCoroutineScope()
+
+            fun performLogout() {
+                val oldTok = session.token
+                val baseUrl = api.baseUrl
+                if (!oldTok.isNullOrBlank()) {
+                    runCatching {
+                        FirebaseMessaging.getInstance().token.addOnSuccessListener { fcmTok ->
+                            if (!fcmTok.isNullOrBlank()) {
+                                scope.launch {
+                                    runCatching {
+                                        FuntimeApi(baseUrl).apply { token = oldTok }.deletePushToken(fcmTok)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                FuntimeRuntime.disconnect()
+                session.token = null
+                session.userId = 0L
+                api.token = null
+                currentUser = null
+                conversations = emptyList()
+                activeConvId = null
+                profileOpen = false
+                statusOpen = false
+                groupSettingsOpen = false
+                vaultOpen = false
+                adminMembersOpen = false
+                messagesByConv.clear()
+            }
 
             fun sortConversations(list: List<Conversation>): List<Conversation> {
                 return list.sortedWith(
@@ -289,19 +322,40 @@ class MainActivity : ComponentActivity() {
                 if (conversations.any { it.id == targetCid }) {
                     launchedConvIdState = null
                     profileOpen = false
+                    statusOpen = false
+                    groupSettingsOpen = false
                     vaultOpen = false
+                    adminMembersOpen = false
                     activeConvId = targetCid
-                    runCatching { api.listMessages(targetCid, 60) }
-                        .onSuccess { msgs ->
-                            messagesByConv[targetCid] = msgs
-                            if (msgs.isNotEmpty()) {
-                                runCatching { api.markRead(targetCid, msgs.last().id) }
-                            }
-                            conversations = conversations.map {
-                                if (it.id == targetCid) it.copy(unreadCount = 0) else it
-                            }
+                } else {
+                    // Conversation might be new or still loading — fetch it directly so notification never lands on empty screen.
+                    runCatching { api.getConversation(targetCid) }
+                        .onSuccess { fetched ->
+                            conversations = sortConversations(listOf(fetched) + conversations.filter { it.id != fetched.id })
+                            launchedConvIdState = null
+                            profileOpen = false
+                            statusOpen = false
+                            groupSettingsOpen = false
+                            vaultOpen = false
+                            adminMembersOpen = false
+                            activeConvId = targetCid
                         }
                 }
+            }
+
+            LaunchedEffect(activeConvId, currentUser?.id) {
+                val cid = activeConvId ?: return@LaunchedEffect
+                if (currentUser == null) return@LaunchedEffect
+                runCatching { api.listMessages(cid, 60) }
+                    .onSuccess { msgs ->
+                        messagesByConv[cid] = msgs
+                        if (msgs.isNotEmpty()) {
+                            runCatching { api.markRead(cid, msgs.last().id) }
+                        }
+                        conversations = conversations.map {
+                            if (it.id == cid) it.copy(unreadCount = 0) else it
+                        }
+                    }
             }
 
             // Re-wire read acknowledgement cleanly via LaunchedEffect on latest message in active chat
@@ -316,10 +370,13 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
-            DisposableEffect(activeConvId, profileOpen, statusOpen, groupSettingsOpen, vaultOpen) {
-                val callback = object : OnBackPressedCallback(activeConvId != null || profileOpen || statusOpen || groupSettingsOpen || vaultOpen) {
+            DisposableEffect(activeConvId, profileOpen, statusOpen, groupSettingsOpen, vaultOpen, adminMembersOpen) {
+                val callback = object : OnBackPressedCallback(
+                    activeConvId != null || profileOpen || statusOpen || groupSettingsOpen || vaultOpen || adminMembersOpen
+                ) {
                     override fun handleOnBackPressed() {
                         when {
+                            adminMembersOpen -> adminMembersOpen = false
                             profileOpen -> profileOpen = false
                             statusOpen -> statusOpen = false
                             groupSettingsOpen -> groupSettingsOpen = false
@@ -352,13 +409,17 @@ class MainActivity : ComponentActivity() {
                 booting = false
             }
 
-            val authStatusColor = if (currentUser == null && !booting) {
-                if (isDark) Color(0xFF0E201C) else Color(0xFF006D5B)
-            } else {
-                null
+            val topStatusOverride = when {
+                !booting && currentUser == null -> {
+                    if (isDark) Color(0xFF1E1B4B) else Color(0xFF4F46E5)
+                }
+                !booting && profileOpen -> {
+                    if (isDark) Color(0xFF18242B) else Color(0xFFFFFFFF)
+                }
+                else -> null
             }
 
-            FuntimeTheme(isDark = isDark, statusBarOverride = authStatusColor) {
+            FuntimeTheme(isDark = isDark, statusBarOverride = topStatusOverride) {
                 val c = LocalFuntimeColors.current
                 when {
                     booting -> {
@@ -387,7 +448,13 @@ class MainActivity : ComponentActivity() {
                             }
                         )
                     }
-                    profileOpen && currentUser != null -> {
+                    adminMembersOpen && currentUser?.role == "admin" -> {
+                        ManageMembersScreen(
+                            api = api,
+                            onBack = { adminMembersOpen = false }
+                        )
+                    }
+                    profileOpen && currentUser != null && currentUser?.role != "member" -> {
                         ProfileScreen(
                             user = currentUser!!,
                             api = api,
@@ -396,39 +463,12 @@ class MainActivity : ComponentActivity() {
                                 session.isDark = dark
                             },
                             onUserUpdated = { currentUser = it },
-                            onLogout = {
-                                val oldTok = session.token
-                                val baseUrl = api.baseUrl
-                                if (!oldTok.isNullOrBlank()) {
-                                    runCatching {
-                                        FirebaseMessaging.getInstance().token.addOnSuccessListener { fcmTok ->
-                                            if (!fcmTok.isNullOrBlank()) {
-                                                scope.launch {
-                                                    runCatching {
-                                                        FuntimeApi(baseUrl).apply { token = oldTok }.deletePushToken(fcmTok)
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                                FuntimeRuntime.disconnect()
-                                session.token = null
-                                session.userId = 0L
-                                api.token = null
-                                currentUser = null
-                                conversations = emptyList()
-                                activeConvId = null
-                                profileOpen = false
-                                statusOpen = false
-                                groupSettingsOpen = false
-                                vaultOpen = false
-                                messagesByConv.clear()
-                            },
+                            onOpenAdminMembers = { adminMembersOpen = true },
+                            onLogout = { performLogout() },
                             onBack = { profileOpen = false }
                         )
                     }
-                    statusOpen && currentUser != null -> {
+                    statusOpen && currentUser != null && currentUser?.role != "member" -> {
                         StatusScreen(
                             currentUser = currentUser!!,
                             api = api,
@@ -555,6 +595,8 @@ class MainActivity : ComponentActivity() {
                             },
                             onOpenProfile = { profileOpen = true },
                             onOpenStatuses = { statusOpen = true },
+                            onOpenAdminMembers = { adminMembersOpen = true },
+                            onLogout = { performLogout() },
                             onPinConversation = { cid, pinned ->
                                 val nowIso = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.US).apply {
                                     timeZone = TimeZone.getTimeZone("UTC")

@@ -13,8 +13,8 @@ android {
         applicationId = "com.offerplant.app"
         minSdk = 24
         targetSdk = 36
-        versionCode = 8
-        versionName = "1.5.2"
+        versionCode = 13
+        versionName = "1.6.3"
     }
 
     signingConfigs {

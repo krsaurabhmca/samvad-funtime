@@ -526,4 +526,46 @@ export class FuntimeClient {
   async deleteWebhook(id: number): Promise<void> {
     await this.request(`/v1/webhooks/${id}`, { method: 'DELETE' });
   }
+
+  // ---- Admin Managed Members ----
+
+  async listManagedMembers(): Promise<User[]> {
+    const data = await this.request<{ members: User[] }>('/v1/admin/members');
+    return data.members;
+  }
+
+  async createManagedMember(input: {
+    display_name: string;
+    username: string;
+    password: string;
+    mobile?: string;
+    role?: 'admin' | 'user' | 'member';
+  }): Promise<User> {
+    const data = await this.request<{ member: User }>('/v1/admin/members', {
+      method: 'POST',
+      body: JSON.stringify(input),
+    });
+    return data.member;
+  }
+
+  async updateManagedMember(
+    id: number,
+    input: {
+      display_name?: string;
+      username?: string;
+      mobile?: string;
+      password?: string;
+      role?: 'admin' | 'user' | 'member';
+    },
+  ): Promise<User> {
+    const data = await this.request<{ member: User }>(`/v1/admin/members/${id}`, {
+      method: 'PATCH',
+      body: JSON.stringify(input),
+    });
+    return data.member;
+  }
+
+  async deleteManagedMember(id: number): Promise<void> {
+    await this.request(`/v1/admin/members/${id}`, { method: 'DELETE' });
+  }
 }

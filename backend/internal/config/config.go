@@ -22,6 +22,7 @@ type Config struct {
 	MaxUploadBytes     int64
 	CORSAllowedOrigins []string
 	FCMCredentialsFile string
+	AdminUsernames     []string
 }
 
 // Load reads configuration from .env (if present) and environment variables.
@@ -50,6 +51,7 @@ func Load() Config {
 		MaxUploadBytes:     int64(maxUploadMB) * 1024 * 1024,
 		CORSAllowedOrigins: splitCSV(getEnv("CORS_ALLOWED_ORIGINS", "http://localhost:5173,http://localhost:3000,http://localhost:8081")),
 		FCMCredentialsFile: fcmCreds,
+		AdminUsernames:     splitCSV(getEnv("ADMIN_USERNAMES", "")),
 	}
 }
 

@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { Copy, KeyRound, Megaphone, Plus, Search, Trash2, Users, Webhook, X } from 'lucide-react';
+import { Copy, KeyRound, Megaphone, Plus, Search, ShieldCheck, Trash2, Users, Webhook, X } from 'lucide-react';
 import type { APIKeyRecord, Conversation, User, WebhookRecord } from '@funtime/shared';
 import { API_BASE_URL, apiClient } from '../lib/funtime';
 import { Avatar } from './Avatar';
@@ -574,5 +574,280 @@ function ModalShell({
         {children}
       </div>
     </div>
+  );
+}
+
+export function AdminMembersModal({ onClose }: { onClose: () => void }) {
+  const [members, setMembers] = useState<User[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [displayName, setDisplayName] = useState('');
+  const [username, setUsername] = useState('');
+  const [mobile, setMobile] = useState('');
+  const [password, setPassword] = useState('');
+  const [role, setRole] = useState<'admin' | 'user' | 'member'>('user');
+  const [saving, setSaving] = useState(false);
+  const [resetId, setResetId] = useState<number | null>(null);
+  const [resetPw, setResetPw] = useState('');
+  const [error, setError] = useState<string | null>(null);
+
+  async function refresh() {
+    setLoading(true);
+    try {
+      setMembers(await apiClient.listManagedMembers());
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to load users');
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  useEffect(() => {
+    void refresh();
+  }, []);
+
+  async function handleCreate(e: FormEvent) {
+    e.preventDefault();
+    if (!displayName.trim() || !username.trim() || password.length < 4 || saving) return;
+    setSaving(true);
+    setError(null);
+    try {
+      const created = await apiClient.createManagedMember({
+        display_name: displayName.trim(),
+        username: username.trim(),
+        password,
+        mobile: mobile.trim() || undefined,
+        role,
+      });
+      setMembers((prev) => [created, ...prev]);
+      setDisplayName('');
+      setUsername('');
+      setMobile('');
+      setPassword('');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to add user');
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function handleCycleRole(m: User) {
+    const nextRole = m.role === 'user' ? 'member' : m.role === 'member' ? 'admin' : 'user';
+    setError(null);
+    try {
+      const updated = await apiClient.updateManagedMember(m.id, { role: nextRole });
+      setMembers((prev) => prev.map((x) => (x.id === m.id ? updated : x)));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to change access');
+    }
+  }
+
+  async function handleResetPw(id: number) {
+    if (resetPw.length < 4) {
+      setError('Password must be at least 4 characters');
+      return;
+    }
+    setError(null);
+    try {
+      await apiClient.updateManagedMember(id, { password: resetPw });
+      setResetId(null);
+      setResetPw('');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to update password');
+    }
+  }
+
+  async function handleDelete(id: number) {
+    setError(null);
+    try {
+      await apiClient.deleteManagedMember(id);
+      setMembers((prev) => prev.filter((m) => m.id !== id));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to remove user');
+    }
+  }
+
+  return (
+    <ModalShell title="Admin · Add & Manage Users" onClose={onClose} wide>
+      <div className="space-y-4">
+        <div className="grid grid-cols-3 gap-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 p-1">
+          <button
+            type="button"
+            onClick={() => setRole('user')}
+            className={`py-2 px-2 rounded-lg text-xs font-bold transition cursor-pointer ${
+              role === 'user'
+                ? 'bg-emerald-600 text-white shadow-xs'
+                : 'text-slate-600 dark:text-slate-300'
+            }`}
+          >
+            Full User
+          </button>
+          <button
+            type="button"
+            onClick={() => setRole('member')}
+            className={`py-2 px-2 rounded-lg text-xs font-bold transition cursor-pointer ${
+              role === 'member'
+                ? 'bg-amber-600 text-white shadow-xs'
+                : 'text-slate-600 dark:text-slate-300'
+            }`}
+          >
+            Employee
+          </button>
+          <button
+            type="button"
+            onClick={() => setRole('admin')}
+            className={`py-2 px-2 rounded-lg text-xs font-bold transition cursor-pointer ${
+              role === 'admin'
+                ? 'bg-indigo-600 text-white shadow-xs'
+                : 'text-slate-600 dark:text-slate-300'
+            }`}
+          >
+            Admin
+          </button>
+        </div>
+        <div className="rounded-xl bg-[#00a884]/10 border border-[#00a884]/25 px-3 py-2 text-xs text-[#008069] dark:text-[#00a884]">
+          {role === 'admin'
+            ? 'Admin has full platform access plus ability to create and manage Admins, Users & Employees.'
+            : role === 'user'
+              ? 'Full User has all features: Chats, Groups, Broadcasts, Statuses, Profile & Vault.'
+              : 'Employee can only message inside existing chats (cannot view group member lists or start new chats).'}
+        </div>
+
+        <form onSubmit={handleCreate} className="grid sm:grid-cols-2 gap-2.5">
+          <input
+            type="text"
+            required
+            placeholder="Full Name"
+            value={displayName}
+            onChange={(e) => setDisplayName(e.target.value)}
+            className="rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2 text-sm text-slate-900 dark:text-slate-100 focus:border-emerald-500 focus:outline-none"
+          />
+          <input
+            type="text"
+            required
+            placeholder="Login ID (username)"
+            value={username}
+            onChange={(e) => setUsername(e.target.value)}
+            className="rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2 text-sm text-slate-900 dark:text-slate-100 focus:border-emerald-500 focus:outline-none"
+          />
+          <input
+            type="password"
+            required
+            minLength={4}
+            placeholder="Password (min 4 chars)"
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            className="rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2 text-sm text-slate-900 dark:text-slate-100 focus:border-emerald-500 focus:outline-none"
+          />
+          <input
+            type="tel"
+            placeholder="Mobile (optional)"
+            value={mobile}
+            onChange={(e) => setMobile(e.target.value)}
+            className="rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2 text-sm text-slate-900 dark:text-slate-100 focus:border-emerald-500 focus:outline-none"
+          />
+          <button
+            type="submit"
+            disabled={saving}
+            className="sm:col-span-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 py-2.5 text-sm font-semibold text-white flex items-center justify-center gap-1.5 cursor-pointer"
+          >
+            <Plus className="w-4 h-4" />
+            {saving
+              ? 'Adding...'
+              : role === 'admin'
+                ? 'Add Admin'
+                : role === 'user'
+                  ? 'Add Full User'
+                  : 'Add Employee'}
+          </button>
+        </form>
+
+        {error && <p className="text-xs text-rose-500 font-medium">{error}</p>}
+
+        <div className="max-h-64 overflow-y-auto space-y-2 border-t border-slate-200 dark:border-slate-800 pt-3">
+          {loading ? (
+            <p className="text-xs text-slate-500">Loading users...</p>
+          ) : members.length === 0 ? (
+            <p className="text-xs text-slate-500">No users added yet.</p>
+          ) : (
+            members.map((m) => (
+              <div
+                key={m.id}
+                className="rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 p-3 space-y-2"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <Avatar label={m.display_name} avatarUrl={m.avatar_url} size="sm" />
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2">
+                        <p className="text-sm font-semibold text-slate-900 dark:text-slate-100 truncate">
+                          {m.display_name}
+                        </p>
+                        <button
+                          type="button"
+                          onClick={() => void handleCycleRole(m)}
+                          title="Click to switch Full User / Employee / Admin"
+                          className={`px-2 py-0.5 rounded-full text-[10px] font-bold cursor-pointer ${
+                            m.role === 'admin'
+                              ? 'bg-indigo-500/15 text-indigo-600 dark:text-indigo-400'
+                              : m.role === 'member'
+                                ? 'bg-amber-500/15 text-amber-600 dark:text-amber-400'
+                                : 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-400'
+                          }`}
+                        >
+                          {m.role === 'admin' ? 'Admin' : m.role === 'member' ? 'Employee' : 'Full Access'}
+                        </button>
+                      </div>
+                      <p className="text-xs text-slate-500 truncate">
+                        ID: @{m.username}
+                        {m.mobile ? ` · ${m.mobile}` : ''}
+                      </p>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-1 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setResetId(resetId === m.id ? null : m.id);
+                        setResetPw('');
+                      }}
+                      className="px-2.5 py-1 rounded-lg bg-slate-200 dark:bg-slate-800 text-[11px] font-semibold text-slate-700 dark:text-slate-200 cursor-pointer"
+                    >
+                      <ShieldCheck className="w-3 h-3 inline mr-1" />
+                      Reset PW
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void handleDelete(m.id)}
+                      className="p-1.5 text-slate-400 hover:text-rose-500 cursor-pointer"
+                      title="Delete user"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  </div>
+                </div>
+                {resetId === m.id && (
+                  <div className="flex gap-2">
+                    <input
+                      type="password"
+                      placeholder="New password (min 4)"
+                      value={resetPw}
+                      onChange={(e) => setResetPw(e.target.value)}
+                      className="flex-1 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => void handleResetPw(m.id)}
+                      className="px-3 py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-semibold cursor-pointer"
+                    >
+                      Save
+                    </button>
+                  </div>
+                )}
+              </div>
+            ))
+          )}
+        </div>
+      </div>
+    </ModalShell>
   );
 }

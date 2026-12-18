@@ -186,6 +186,11 @@ class FuntimeApi(initialBaseUrl: String) {
         }
     }
 
+    suspend fun getConversation(convId: Long): Conversation {
+        val res = requestJson("/v1/conversations/$convId")
+        return parseConversation(res.getJSONObject("conversation"))
+    }
+
     suspend fun createOrGetDirect(peerUserId: Long): Conversation {
         val payload = JSONObject().put("peer_user_id", peerUserId)
         val res = requestJson("/v1/conversations/direct", "POST", payload)
@@ -532,5 +537,54 @@ class FuntimeApi(initialBaseUrl: String) {
     suspend fun deletePushToken(pushToken: String) {
         val payload = JSONObject().put("token", pushToken)
         requestJson("/v1/push-tokens", "DELETE", payload)
+    }
+
+    // ---- Admin Managed Members ----
+
+    suspend fun listManagedMembers(): List<User> {
+        val res = requestJson("/v1/admin/members")
+        val arr = res.optJSONArray("members") ?: JSONArray()
+        return buildList {
+            for (i in 0 until arr.length()) {
+                arr.optJSONObject(i)?.let { add(parseUser(it)) }
+            }
+        }
+    }
+
+    suspend fun createManagedMember(
+        displayName: String,
+        username: String,
+        password: String,
+        mobile: String? = null,
+        role: String = "user"
+    ): User {
+        val payload = JSONObject()
+            .put("display_name", displayName)
+            .put("username", username)
+            .put("password", password)
+            .put("role", role)
+        if (!mobile.isNullOrBlank()) payload.put("mobile", mobile)
+        val res = requestJson("/v1/admin/members", "POST", payload)
+        return parseUser(res.getJSONObject("member"))
+    }
+
+    suspend fun updateManagedMember(
+        memberId: Long,
+        displayName: String? = null,
+        username: String? = null,
+        password: String? = null,
+        role: String? = null
+    ): User {
+        val payload = JSONObject()
+        if (displayName != null) payload.put("display_name", displayName)
+        if (username != null) payload.put("username", username)
+        if (!password.isNullOrEmpty()) payload.put("password", password)
+        if (role != null) payload.put("role", role)
+        val res = requestJson("/v1/admin/members/$memberId", "PATCH", payload)
+        return parseUser(res.getJSONObject("member"))
+    }
+
+    suspend fun deleteManagedMember(memberId: Long) {
+        requestJson("/v1/admin/members/$memberId", "DELETE")
     }
 }

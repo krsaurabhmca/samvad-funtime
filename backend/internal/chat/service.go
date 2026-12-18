@@ -7,16 +7,27 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/go-sql-driver/mysql"
 )
 
+const MessageActionWindow = 10 * time.Minute
+
 var (
-	ErrForbidden = errors.New("not a member of this conversation")
-	ErrNotAdmin  = errors.New("admin privileges required")
-	ErrNotFound  = errors.New("resource not found")
-	ErrBadInput  = errors.New("invalid input")
+	ErrForbidden     = errors.New("not a member of this conversation")
+	ErrNotAdmin      = errors.New("admin privileges required")
+	ErrNotFound      = errors.New("resource not found")
+	ErrBadInput      = errors.New("invalid input")
+	ErrWindowExpired = errors.New("messages can only be edited or deleted within 10 minutes of sending")
 )
+
+func withinActionWindow(createdAt, now time.Time) bool {
+	if createdAt.IsZero() {
+		return false
+	}
+	return now.Sub(createdAt) <= MessageActionWindow
+}
 
 // Broadcaster delivers real-time events to conversation members.
 type Broadcaster interface {
@@ -925,7 +936,7 @@ func (s *Service) dispatchMessagePush(ctx context.Context, convType string, memb
 		senderName = strings.TrimSpace(msg.SenderUsername)
 	}
 	if senderName == "" {
-		senderName = "Samvad"
+		senderName = "Funtime"
 	}
 
 	s.push.DispatchData(ctx, recipients, map[string]string{
@@ -1055,17 +1066,18 @@ func (s *Service) SearchMessages(ctx context.Context, userID, convID uint64, q s
 	return msgs, rows.Err()
 }
 
-// EditMessage edits the body of a message sent by userID and broadcasts message.updated.
+// EditMessage edits the body of a message sent by userID within 10 minutes and broadcasts message.updated.
 func (s *Service) EditMessage(ctx context.Context, userID, msgID uint64, newBody string) (Message, error) {
 	var convID, senderID uint64
 	var msgType string
+	var createdAt time.Time
 	var deletedAt sql.NullTime
 
 	err := s.db.QueryRowContext(
 		ctx,
-		`SELECT conversation_id, sender_id, type, deleted_at FROM messages WHERE id = ?`,
+		`SELECT conversation_id, sender_id, type, created_at, deleted_at FROM messages WHERE id = ?`,
 		msgID,
-	).Scan(&convID, &senderID, &msgType, &deletedAt)
+	).Scan(&convID, &senderID, &msgType, &createdAt, &deletedAt)
 	if errors.Is(err, sql.ErrNoRows) || deletedAt.Valid {
 		return Message{}, ErrNotFound
 	}
@@ -1077,6 +1089,9 @@ func (s *Service) EditMessage(ctx context.Context, userID, msgID uint64, newBody
 	}
 	if msgType == "system" {
 		return Message{}, ErrBadInput
+	}
+	if !withinActionWindow(createdAt, time.Now()) {
+		return Message{}, ErrWindowExpired
 	}
 
 	trimmed := strings.TrimSpace(newBody)
@@ -1161,7 +1176,7 @@ func (s *Service) DeleteMessages(ctx context.Context, userID, convID uint64, mes
 
 	rows, err := s.db.QueryContext(
 		ctx,
-		`SELECT id, sender_id FROM messages WHERE conversation_id = ? AND deleted_at IS NULL AND id IN (`+placeholders+`)`,
+		`SELECT id, sender_id, created_at FROM messages WHERE conversation_id = ? AND deleted_at IS NULL AND id IN (`+placeholders+`)`,
 		selectArgs...,
 	)
 	if err != nil {
@@ -1169,20 +1184,30 @@ func (s *Service) DeleteMessages(ctx context.Context, userID, convID uint64, mes
 	}
 	defer rows.Close()
 
+	now := time.Now()
 	deletable := make([]uint64, 0, len(uniqueIDs))
+	expiredMatched := false
 	for rows.Next() {
 		var id, senderID uint64
-		if err := rows.Scan(&id, &senderID); err != nil {
+		var createdAt time.Time
+		if err := rows.Scan(&id, &senderID, &createdAt); err != nil {
 			return nil, err
 		}
 		if senderID == userID || role == "admin" {
-			deletable = append(deletable, id)
+			if withinActionWindow(createdAt, now) {
+				deletable = append(deletable, id)
+			} else {
+				expiredMatched = true
+			}
 		}
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
 	if len(deletable) == 0 {
+		if expiredMatched {
+			return nil, ErrWindowExpired
+		}
 		return nil, ErrForbidden
 	}
 

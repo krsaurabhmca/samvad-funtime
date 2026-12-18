@@ -43,7 +43,7 @@ object NotificationHelper {
             "Background Sync",
             NotificationManager.IMPORTANCE_MIN
         ).apply {
-            description = "Keeps Samvad connected for instant message alerts"
+            description = "Keeps Funtime connected for instant message alerts"
             setShowBadge(false)
         }
 
@@ -64,7 +64,7 @@ object NotificationHelper {
         )
         return NotificationCompat.Builder(context, CHANNEL_SYNC)
             .setSmallIcon(R.drawable.ic_stat_samvad)
-            .setContentTitle("Samvad")
+            .setContentTitle("Funtime")
             .setContentText("Connected for instant messages")
             .setOngoing(true)
             .setSilent(true)
@@ -88,8 +88,10 @@ object NotificationHelper {
 
         ensureChannels(context)
         val intent = Intent(context, MainActivity::class.java).apply {
+            action = "com.funtime.chat.OPEN_CHAT_${msg.conversationId}"
             flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
             putExtra(EXTRA_CONVERSATION_ID, msg.conversationId)
+            putExtra("conversation_id", msg.conversationId.toString())
         }
         val requestCode = msg.conversationId.toInt().let { if (it == 0) 9999 else it }
         val pi = PendingIntent.getActivity(

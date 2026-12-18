@@ -44,6 +44,8 @@ func main() {
 	}
 
 	authSvc := auth.NewService(database, cfg.JWTSecret, cfg.JWTTTL)
+	authSvc.SetAdminIdentifiers(cfg.AdminUsernames)
+	authSvc.EnsureInitialAdmin(ctx)
 	wsHub := ws.NewHub(database, authSvc)
 	whDispatcher := webhook.NewDispatcher(database)
 	fcmDispatcher := push.NewFCMDispatcher(database, cfg.FCMCredentialsFile)

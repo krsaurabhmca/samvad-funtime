@@ -35,7 +35,7 @@ class SamvadMessagingService : FirebaseMessagingService() {
         val title = remoteMessage.notification?.title
             ?: data["title"]
             ?: data["sender_name"]
-            ?: "Samvad"
+            ?: "Funtime"
         val body = remoteMessage.notification?.body
             ?: data["body"]
             ?: "New message"

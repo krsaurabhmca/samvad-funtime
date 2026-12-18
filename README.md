@@ -47,9 +47,9 @@ VITE_API_URL=https://api.offerplant.com
 ```
 
 ### 4. Android Play Store & Signing Keystore (`apps/android/gradle.properties`)
-- **App Name:** `Samvad`
+- **App Name:** `Funtime`
 - **Package / Application ID:** `com.offerplant.app`
-- **Version:** `versionCode = 8`, `versionName = "1.5.2"`
+- **Version:** `versionCode = 13`, `versionName = "1.6.3"`
 - **SDK Levels:** `minSdk = 24`, `compileSdk = 36`, `targetSdk = 36`
 - **Keystore File:** `samvad.keystore` (copied in both repo root and `apps/android/app/samvad.keystore`)
 - **Keystore Alias:** `samvad`
