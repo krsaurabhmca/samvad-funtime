@@ -71,6 +71,7 @@ func NewRouter(d Dependencies) http.Handler {
 	r.Get("/", func(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteJSON(w, http.StatusOK, map[string]any{
 			"service": "funtime-api",
+			"version": "1.6.3",
 			"status":  "running",
 			"docs":    "/docs",
 			"health":  "/health",
@@ -90,6 +91,7 @@ func NewRouter(d Dependencies) http.Handler {
 		httpx.WriteJSON(w, status, map[string]any{
 			"status":   map[bool]string{true: "ok", false: "degraded"}[dbOK],
 			"database": dbOK,
+			"version":  "1.6.3",
 		})
 	})
 

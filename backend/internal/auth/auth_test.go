@@ -1,8 +1,12 @@
 package auth
 
 import (
+	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
+
+	"funtime/backend/internal/httpx"
 )
 
 func TestJWTAndPasswordAndAPIKey(t *testing.T) {
@@ -55,5 +59,19 @@ func TestNormalizeMobileAndGenerateUsername(t *testing.T) {
 	uname := generateUsername("Alice Johnson!", "+919876543210")
 	if !validUsername.MatchString(uname) {
 		t.Fatalf("generated username %q does not satisfy validUsername", uname)
+	}
+}
+
+func TestDecodeAdminMemberPayloads(t *testing.T) {
+	cases := []string{
+		`{"display_name":"Emp One","username":"emp1","password":"secret","role":"member"}`,
+		`{"display_name":"Emp Two","username":"emp2","password":"secret","mobile":"9876543210","role":"admin"}`,
+	}
+	for _, body := range cases {
+		req := httptest.NewRequest("POST", "/v1/admin/members", strings.NewReader(body))
+		var dst adminCreateMemberReq
+		if err := httpx.DecodeJSON(req, &dst); err != nil {
+			t.Fatalf("DecodeJSON(%s) failed: %v", body, err)
+		}
 	}
 }

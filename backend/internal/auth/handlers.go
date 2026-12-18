@@ -787,7 +787,7 @@ func (h *Handlers) CreateManagedMember(w http.ResponseWriter, r *http.Request) {
 	p, _ := FromContext(r.Context())
 	var req adminCreateMemberReq
 	if err := httpx.DecodeJSON(r, &req); err != nil {
-		httpx.WriteError(w, http.StatusBadRequest, "invalid JSON payload")
+		httpx.WriteError(w, http.StatusBadRequest, "invalid JSON payload: "+err.Error())
 		return
 	}
 
@@ -878,7 +878,7 @@ func (h *Handlers) UpdateManagedMember(w http.ResponseWriter, r *http.Request) {
 
 	var req adminUpdateMemberReq
 	if err := httpx.DecodeJSON(r, &req); err != nil {
-		httpx.WriteError(w, http.StatusBadRequest, "invalid JSON payload")
+		httpx.WriteError(w, http.StatusBadRequest, "invalid JSON payload: "+err.Error())
 		return
 	}
 
