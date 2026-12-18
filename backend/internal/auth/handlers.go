@@ -970,14 +970,42 @@ func (h *Handlers) DeleteManagedMember(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteError(w, http.StatusBadRequest, "cannot delete your own account")
 		return
 	}
-	res, err := h.auth.db.ExecContext(r.Context(), `DELETE FROM users WHERE id = ?`, memberID)
+	tx, err := h.auth.db.BeginTx(r.Context(), nil)
 	if err != nil {
-		httpx.WriteError(w, http.StatusInternalServerError, "failed to delete member")
+		httpx.WriteError(w, http.StatusInternalServerError, "failed to start delete transaction")
+		return
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	// Clean up ON DELETE RESTRICT references (conversations.created_by, messages.sender_id, attachments.uploader_id).
+	cleanupQueries := []struct {
+		query string
+		args  []any
+	}{
+		{`DELETE c FROM conversations c INNER JOIN conversation_members cm ON cm.conversation_id = c.id WHERE cm.user_id = ? AND c.type = 'direct'`, []any{memberID}},
+		{`UPDATE conversations SET created_by = ? WHERE created_by = ?`, []any{p.UserID, memberID}},
+		{`DELETE FROM messages WHERE sender_id = ?`, []any{memberID}},
+		{`DELETE FROM attachments WHERE uploader_id = ?`, []any{memberID}},
+	}
+	for _, step := range cleanupQueries {
+		if _, err := tx.ExecContext(r.Context(), step.query, step.args...); err != nil {
+			httpx.WriteError(w, http.StatusInternalServerError, "failed to delete member: "+err.Error())
+			return
+		}
+	}
+
+	res, err := tx.ExecContext(r.Context(), `DELETE FROM users WHERE id = ?`, memberID)
+	if err != nil {
+		httpx.WriteError(w, http.StatusInternalServerError, "failed to delete member: "+err.Error())
 		return
 	}
 	aff, _ := res.RowsAffected()
 	if aff == 0 {
 		httpx.WriteError(w, http.StatusNotFound, "member account not found")
+		return
+	}
+	if err := tx.Commit(); err != nil {
+		httpx.WriteError(w, http.StatusInternalServerError, "failed to finalize member deletion")
 		return
 	}
 	httpx.WriteJSON(w, http.StatusOK, map[string]any{"deleted": true})
