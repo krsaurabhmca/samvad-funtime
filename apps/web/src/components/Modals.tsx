@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { Copy, KeyRound, Megaphone, Plus, Search, ShieldCheck, Trash2, Users, Webhook, X } from 'lucide-react';
+import { BookOpen, Copy, KeyRound, Megaphone, Plus, Search, ShieldCheck, Trash2, Users, Webhook, X } from 'lucide-react';
 import type { APIKeyRecord, Conversation, User, WebhookRecord } from '@funtime/shared';
 import { API_BASE_URL, apiClient } from '../lib/funtime';
 import { Avatar } from './Avatar';
@@ -375,7 +375,13 @@ export function NewBroadcastModal({
   );
 }
 
-export function DeveloperAPIModal({ onClose }: { onClose: () => void }) {
+export function DeveloperAPIModal({
+  onClose,
+  onOpenApiDocs,
+}: {
+  onClose: () => void;
+  onOpenApiDocs?: () => void;
+}) {
   const [keys, setKeys] = useState<APIKeyRecord[]>([]);
   const [webhooks, setWebhooks] = useState<WebhookRecord[]>([]);
   const [keyName, setKeyName] = useState('');
@@ -416,10 +422,16 @@ export function DeveloperAPIModal({ onClose }: { onClose: () => void }) {
     setWebhooks(await apiClient.listWebhooks());
   }
 
-  const curlExample = `curl -X POST ${API_BASE_URL}/v1/messages \\
+  const curlExample = `# Text message (to username, mobile, or conversation_id)
+curl -X POST ${API_BASE_URL}/v1/send \\
   -H "X-API-Key: ${createdSecret || 'ft_live_your_key'}" \\
   -H "Content-Type: application/json" \\
-  -d '{"recipient_username":"alice","body":"Invoice attached!"}'`;
+  -d '{"to":"alice","body":"Invoice attached!"}'
+
+# Send PDF / Image / Audio file directly
+curl -X POST ${API_BASE_URL}/v1/send \\
+  -H "X-API-Key: ${createdSecret || 'ft_live_your_key'}" \\
+  -F "to=alice" -F "file=@invoice.pdf" -F "body=Monthly Invoice"`;
 
   return (
     <ModalShell title="Developer API Keys & Webhooks" onClose={onClose} wide>
@@ -531,9 +543,20 @@ export function DeveloperAPIModal({ onClose }: { onClose: () => void }) {
         </div>
 
         <div className="space-y-1.5 pt-3 border-t border-slate-200 dark:border-slate-800">
-          <p className="text-xs font-medium text-slate-700 dark:text-slate-300">
-            Quick API Example (Docs at {API_BASE_URL}/docs)
-          </p>
+          <div className="flex items-center justify-between gap-2">
+            <p className="text-xs font-medium text-slate-700 dark:text-slate-300">
+              Quick API Example (Docs at {API_BASE_URL}/docs)
+            </p>
+            {onOpenApiDocs && (
+              <button
+                type="button"
+                onClick={onOpenApiDocs}
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#00a884] hover:bg-[#008f72] text-[11px] font-semibold text-white cursor-pointer"
+              >
+                <BookOpen className="w-3.5 h-3.5" /> Full API Web Page
+              </button>
+            )}
+          </div>
           <pre className="p-3 rounded-xl bg-slate-900 dark:bg-slate-950 border border-slate-800 text-[11px] text-emerald-300 overflow-x-auto">
             {curlExample}
           </pre>
@@ -577,7 +600,13 @@ function ModalShell({
   );
 }
 
-export function AdminMembersModal({ onClose }: { onClose: () => void }) {
+export function AdminMembersModal({
+  onClose,
+  onOpenApiDocs,
+}: {
+  onClose: () => void;
+  onOpenApiDocs?: () => void;
+}) {
   const [members, setMembers] = useState<User[]>([]);
   const [loading, setLoading] = useState(true);
   const [displayName, setDisplayName] = useState('');
@@ -669,6 +698,20 @@ export function AdminMembersModal({ onClose }: { onClose: () => void }) {
   return (
     <ModalShell title="Admin · Add & Manage Users" onClose={onClose} wide>
       <div className="space-y-4">
+        {onOpenApiDocs && (
+          <div className="flex items-center justify-between gap-2 rounded-xl bg-slate-100 dark:bg-slate-800/80 px-3 py-2 border border-slate-200 dark:border-slate-700">
+            <span className="text-xs text-slate-600 dark:text-slate-300">
+              Need API integration examples, webhooks, or endpoint docs?
+            </span>
+            <button
+              type="button"
+              onClick={onOpenApiDocs}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#00a884] hover:bg-[#008f72] text-xs font-semibold text-white shrink-0 cursor-pointer"
+            >
+              <BookOpen className="w-3.5 h-3.5" /> API Docs &amp; Guide
+            </button>
+          </div>
+        )}
         <div className="grid grid-cols-3 gap-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 p-1">
           <button
             type="button"

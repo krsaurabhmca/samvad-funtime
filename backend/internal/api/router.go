@@ -133,8 +133,9 @@ func NewRouter(d Dependencies) http.Handler {
 			r.Get("/conversations/{id}/search", d.ChatH.SearchMessages)
 			r.Post("/conversations/{id}/read", d.ChatH.MarkRead)
 
-			// Single & Bulk Message Actions + Developer Integration Endpoint
-			r.Post("/messages", d.ChatH.SendAPIMessage)
+			// Single & Bulk Message Actions + Unified Developer Send Endpoint
+			r.Post("/send", d.StorageH.SendUnified)
+			r.Post("/messages", d.StorageH.SendUnified)
 			r.Post("/messages/forward", d.ChatH.ForwardMessages)
 			r.Patch("/messages/{id}", d.ChatH.EditMessage)
 			r.Delete("/messages/{id}", d.ChatH.DeleteSingleMessage)

@@ -1481,16 +1481,77 @@ func (s *Service) MemberIDs(ctx context.Context, convID uint64) ([]uint64, error
 
 // ResolveUserByUsername finds a user ID by exact username.
 func (s *Service) ResolveUserByUsername(ctx context.Context, username string) (uint64, error) {
+	return s.ResolveUserByIdentifier(ctx, username)
+}
+
+// ResolveUserByIdentifier finds a user ID by exact username (ignoring @) or normalized mobile number.
+func (s *Service) ResolveUserByIdentifier(ctx context.Context, identifier string) (uint64, error) {
+	raw := strings.TrimSpace(identifier)
+	if raw == "" {
+		return 0, ErrBadInput
+	}
+	uname := strings.ToLower(strings.TrimPrefix(raw, "@"))
+	mob := strings.NewReplacer(" ", "", "-", "", "(", "", ")", "", ".", "").Replace(raw)
+	if mob != "" && !strings.HasPrefix(mob, "+") && len(mob) < 7 {
+		mob = ""
+	}
 	var id uint64
 	err := s.db.QueryRowContext(
 		ctx,
-		"SELECT id FROM users WHERE username = ?",
-		strings.ToLower(strings.TrimSpace(username)),
+		"SELECT id FROM users WHERE username = ? OR (? != '' AND mobile = ?) LIMIT 1",
+		uname, mob, mob,
 	).Scan(&id)
 	if errors.Is(err, sql.ErrNoRows) {
 		return 0, ErrNotFound
 	}
 	return id, err
+}
+
+// ResolveConversationTarget resolves a conversation ID directly or via recipient user/username/mobile.
+func (s *Service) ResolveConversationTarget(
+	ctx context.Context,
+	actorID uint64,
+	allowNewDirect bool,
+	convID uint64,
+	recipientUserID uint64,
+	targets ...string,
+) (uint64, error) {
+	if convID > 0 {
+		return convID, nil
+	}
+	peerID := recipientUserID
+	if peerID == 0 {
+		for _, t := range targets {
+			if strings.TrimSpace(t) != "" {
+				resolved, err := s.ResolveUserByIdentifier(ctx, t)
+				if err != nil {
+					return 0, err
+				}
+				peerID = resolved
+				break
+			}
+		}
+	}
+	if peerID == 0 {
+		return 0, ErrBadInput
+	}
+	if !allowNewDirect {
+		key := DirectKey(actorID, peerID)
+		var existingID uint64
+		err := s.db.QueryRowContext(ctx, "SELECT id FROM conversations WHERE direct_key = ?", key).Scan(&existingID)
+		if errors.Is(err, sql.ErrNoRows) {
+			return 0, fmt.Errorf("%w: only existing chats allowed for this account", ErrForbidden)
+		}
+		if err != nil {
+			return 0, err
+		}
+		return existingID, nil
+	}
+	conv, err := s.CreateOrGetDirect(ctx, actorID, peerID)
+	if err != nil {
+		return 0, err
+	}
+	return conv.ID, nil
 }
 
 func (s *Service) membership(ctx context.Context, userID, convID uint64) (bool, string, error) {

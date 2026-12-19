@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useState } from 'react';
-import { CircleDot, KeyRound, Megaphone, MessageSquare, Moon, ShieldCheck, Sun, Users } from 'lucide-react';
+import { BookOpen, CircleDot, KeyRound, Megaphone, MessageSquare, Moon, ShieldCheck, Sun, Users } from 'lucide-react';
 import type { Conversation, Message, SocketStatus, User } from '@funtime/shared';
 import { apiClient, saveAuthToken, wsSocket } from './lib/funtime';
 import { applyTheme, getInitialTheme, type ThemeMode } from './lib/theme';
+import { AdminApiDocsPage } from './components/AdminApiDocsPage';
 import { AuthScreen } from './components/AuthScreen';
 import { Avatar } from './components/Avatar';
 import { ChatSidebar } from './components/ChatSidebar';
@@ -40,7 +41,9 @@ export function App() {
   const [typingByConv, setTypingByConv] = useState<Record<number, number[]>>({});
 
   const [drawerTab, setDrawerTab] = useState<'vault' | 'members' | 'search' | null>(null);
-  const [modal, setModal] = useState<'direct' | 'group' | 'broadcast' | 'status' | 'api' | 'profile' | 'admin_members' | null>(null);
+  const [modal, setModal] = useState<
+    'direct' | 'group' | 'broadcast' | 'status' | 'api' | 'api_docs' | 'profile' | 'admin_members' | null
+  >(null);
   const [forwardMsgIds, setForwardMsgIds] = useState<number[] | null>(null);
 
   useEffect(() => {
@@ -483,6 +486,19 @@ export function App() {
             <>
               <button
                 type="button"
+                title="API Docs & Examples"
+                onClick={() => setModal(modal === 'api_docs' ? null : 'api_docs')}
+                className={`w-10 h-10 rounded-full flex items-center justify-center transition cursor-pointer ${
+                  modal === 'api_docs'
+                    ? 'bg-[#d9fdd3] text-[#008069] dark:bg-[#0a332c] dark:text-[#00a884]'
+                    : 'text-[#54656f] dark:text-[#aebac1] hover:bg-black/5 dark:hover:bg-white/10'
+                }`}
+              >
+                <BookOpen className="w-5 h-5" />
+              </button>
+
+              <button
+                type="button"
                 title="Developer API & Webhooks"
                 onClick={() => setModal('api')}
                 className={`w-10 h-10 rounded-full flex items-center justify-center transition cursor-pointer ${
@@ -511,7 +527,7 @@ export function App() {
         </div>
       </nav>
 
-      <div className={`${activeConv ? 'hidden md:flex' : 'flex'} w-full md:w-auto h-full`}>
+      <div className={`${activeConv || modal === 'api_docs' ? 'hidden md:flex' : 'flex'} w-full md:w-auto h-full`}>
         <ChatSidebar
           currentUser={user}
           conversations={conversations}
@@ -519,7 +535,10 @@ export function App() {
           socketStatus={socketStatus}
           theme={theme}
           onToggleTheme={setTheme}
-          onSelect={(id) => void selectConversation(id)}
+          onSelect={(id) => {
+            if (modal === 'api_docs') setModal(null);
+            void selectConversation(id);
+          }}
           onOpenNewDirect={() => setModal('direct')}
           onOpenNewGroup={() => setModal('group')}
           onOpenNewBroadcast={() => setModal('broadcast')}
@@ -527,13 +546,20 @@ export function App() {
           onPinConversation={(id, pinned) => void handlePinConversation(id, pinned)}
           onDeleteConversation={(id) => void handleDeleteConversation(id)}
           onOpenDevAPI={() => setModal('api')}
+          onOpenApiDocs={() => setModal('api_docs')}
           onOpenProfile={() => setModal('profile')}
           onOpenAdminMembers={() => setModal('admin_members')}
           onLogout={handleLogout}
         />
       </div>
 
-      {activeConv ? (
+      {modal === 'api_docs' && user.role !== 'member' ? (
+        <AdminApiDocsPage
+          currentUser={user}
+          onBack={() => setModal(null)}
+          onOpenKeysModal={() => setModal('api')}
+        />
+      ) : activeConv ? (
         <ChatWindow
           currentUser={user}
           conversation={activeConv}
@@ -563,7 +589,10 @@ export function App() {
         </div>
       )}
 
-      {activeConv && drawerTab && !(user.role === 'member' && (drawerTab === 'members' || drawerTab === 'vault')) && (
+      {modal !== 'api_docs' &&
+        activeConv &&
+        drawerTab &&
+        !(user.role === 'member' && (drawerTab === 'members' || drawerTab === 'vault')) && (
         <RightDrawer
           tab={drawerTab}
           conversation={activeConv}
@@ -587,7 +616,9 @@ export function App() {
       {modal === 'status' && (
         <StatusModal currentUser={user} onClose={() => setModal(null)} />
       )}
-      {modal === 'api' && <DeveloperAPIModal onClose={() => setModal(null)} />}
+      {modal === 'api' && (
+        <DeveloperAPIModal onClose={() => setModal(null)} onOpenApiDocs={() => setModal('api_docs')} />
+      )}
       {modal === 'profile' && user.role !== 'member' && (
         <ProfileModal
           user={user}
@@ -598,7 +629,7 @@ export function App() {
         />
       )}
       {modal === 'admin_members' && user.role === 'admin' && (
-        <AdminMembersModal onClose={() => setModal(null)} />
+        <AdminMembersModal onClose={() => setModal(null)} onOpenApiDocs={() => setModal('api_docs')} />
       )}
       {forwardMsgIds && (
         <ForwardModal

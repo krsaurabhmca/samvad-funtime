@@ -46,6 +46,8 @@ func TestRoutesDoNotReturnMethodNotAllowed(t *testing.T) {
 		{http.MethodGet, "/v1/link-preview"},
 		{http.MethodPatch, "/v1/messages/1"},
 		{http.MethodDelete, "/v1/messages/1"},
+		{http.MethodPost, "/v1/send"},
+		{http.MethodPost, "/v1/messages"},
 		{http.MethodPost, "/v1/messages/forward"},
 		{http.MethodDelete, "/v1/conversations/1/messages"},
 		{http.MethodPost, "/v1/conversations/1/messages/delete"},

@@ -39,8 +39,8 @@ type Handler struct {
 	cache  map[string]cacheEntry
 }
 
-// NewHandler constructs a link preview Handler with SSRF protections.
-func NewHandler() *Handler {
+// NewSafeHTTPClient constructs an http.Client that blocks private, loopback, and link-local IPs.
+func NewSafeHTTPClient(timeout time.Duration) *http.Client {
 	dialer := &net.Dialer{Timeout: 3 * time.Second}
 	transport := &http.Transport{
 		DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
@@ -61,8 +61,8 @@ func NewHandler() *Handler {
 		},
 	}
 
-	client := &http.Client{
-		Timeout:   4 * time.Second,
+	return &http.Client{
+		Timeout:   timeout,
 		Transport: transport,
 		CheckRedirect: func(req *http.Request, via []*http.Request) error {
 			if len(via) >= 4 {
@@ -74,9 +74,12 @@ func NewHandler() *Handler {
 			return nil
 		},
 	}
+}
 
+// NewHandler constructs a link preview Handler with SSRF protections.
+func NewHandler() *Handler {
 	return &Handler{
-		client: client,
+		client: NewSafeHTTPClient(4 * time.Second),
 		cache:  make(map[string]cacheEntry),
 	}
 }

@@ -1,9 +1,11 @@
 package storage
 
 import (
+	"context"
 	"database/sql"
 	"errors"
 	"fmt"
+	"io"
 	"mime"
 	"net/http"
 	"path/filepath"
@@ -34,6 +36,69 @@ func NewHandlers(database *sql.DB, store Store, chatSvc *chat.Service, maxUpload
 	}
 }
 
+func (h *Handlers) saveReaderAttachment(
+	ctx context.Context,
+	userID uint64,
+	rawFileName string,
+	rawMime string,
+	r io.Reader,
+) (chat.Attachment, error) {
+	storageKey, shaHex, sizeBytes, err := h.store.Save(ctx, r, h.maxUploadBytes)
+	if err != nil {
+		return chat.Attachment{}, err
+	}
+
+	fileName := filepath.Base(strings.TrimSpace(rawFileName))
+	if fileName == "" || fileName == "." || fileName == "/" {
+		fileName = "document"
+	}
+	mimeType := strings.TrimSpace(rawMime)
+	if idx := strings.Index(mimeType, ";"); idx > 0 {
+		mimeType = strings.TrimSpace(mimeType[:idx])
+	}
+	if mimeType == "" || mimeType == "application/octet-stream" {
+		if guessed := mime.TypeByExtension(filepath.Ext(fileName)); guessed != "" {
+			if idx := strings.Index(guessed, ";"); idx > 0 {
+				guessed = strings.TrimSpace(guessed[:idx])
+			}
+			mimeType = guessed
+		} else {
+			mimeType = "application/octet-stream"
+		}
+	}
+
+	res, err := h.db.ExecContext(
+		ctx,
+		`INSERT INTO attachments (uploader_id, file_name, mime_type, size_bytes, sha256, storage_key)
+		 VALUES (?, ?, ?, ?, ?, ?)`,
+		userID, fileName, mimeType, sizeBytes, shaHex, storageKey,
+	)
+	if err != nil {
+		return chat.Attachment{}, fmt.Errorf("record attachment: %w", err)
+	}
+	attIDInt, _ := res.LastInsertId()
+	attID := uint64(attIDInt)
+
+	return chat.Attachment{
+		ID:          attID,
+		UploaderID:  userID,
+		FileName:    fileName,
+		MimeType:    mimeType,
+		SizeBytes:   sizeBytes,
+		SHA256:      shaHex,
+		DownloadURL: fmt.Sprintf("/v1/documents/%d", attID),
+		CreatedAt:   time.Now(),
+	}, nil
+}
+
+func (h *Handlers) writeAttachmentErr(w http.ResponseWriter, err error) {
+	if errors.Is(err, ErrFileTooLarge) {
+		httpx.WriteError(w, http.StatusRequestEntityTooLarge, err.Error())
+		return
+	}
+	httpx.WriteError(w, http.StatusInternalServerError, "failed to store file")
+}
+
 func (h *Handlers) saveUploadedAttachment(w http.ResponseWriter, r *http.Request, userID uint64) (chat.Attachment, bool) {
 	r.Body = http.MaxBytesReader(w, r.Body, h.maxUploadBytes+(1<<20))
 
@@ -49,52 +114,12 @@ func (h *Handlers) saveUploadedAttachment(w http.ResponseWriter, r *http.Request
 	}
 	defer file.Close()
 
-	storageKey, shaHex, sizeBytes, err := h.store.Save(r.Context(), file, h.maxUploadBytes)
+	att, err := h.saveReaderAttachment(r.Context(), userID, header.Filename, header.Header.Get("Content-Type"), file)
 	if err != nil {
-		if errors.Is(err, ErrFileTooLarge) {
-			httpx.WriteError(w, http.StatusRequestEntityTooLarge, err.Error())
-			return chat.Attachment{}, false
-		}
-		httpx.WriteError(w, http.StatusInternalServerError, "failed to store file")
+		h.writeAttachmentErr(w, err)
 		return chat.Attachment{}, false
 	}
-
-	fileName := filepath.Base(strings.TrimSpace(header.Filename))
-	if fileName == "" || fileName == "." {
-		fileName = "document"
-	}
-	mimeType := strings.TrimSpace(header.Header.Get("Content-Type"))
-	if mimeType == "" || mimeType == "application/octet-stream" {
-		if guessed := mime.TypeByExtension(filepath.Ext(fileName)); guessed != "" {
-			mimeType = guessed
-		} else {
-			mimeType = "application/octet-stream"
-		}
-	}
-
-	res, err := h.db.ExecContext(
-		r.Context(),
-		`INSERT INTO attachments (uploader_id, file_name, mime_type, size_bytes, sha256, storage_key)
-		 VALUES (?, ?, ?, ?, ?, ?)`,
-		userID, fileName, mimeType, sizeBytes, shaHex, storageKey,
-	)
-	if err != nil {
-		httpx.WriteError(w, http.StatusInternalServerError, "failed to record attachment")
-		return chat.Attachment{}, false
-	}
-	attIDInt, _ := res.LastInsertId()
-	attID := uint64(attIDInt)
-
-	return chat.Attachment{
-		ID:          attID,
-		UploaderID:  userID,
-		FileName:    fileName,
-		MimeType:    mimeType,
-		SizeBytes:   sizeBytes,
-		SHA256:      shaHex,
-		DownloadURL: fmt.Sprintf("/v1/documents/%d", attID),
-		CreatedAt:   time.Now(),
-	}, true
+	return att, true
 }
 
 // UploadDocument stores an uploaded file and optionally attaches+sends it in a conversation.
@@ -105,36 +130,13 @@ func (h *Handlers) UploadDocument(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	convIDStr := strings.TrimSpace(r.FormValue("conversation_id"))
-	var convID uint64
-	if convIDStr != "" {
-		var err error
-		convID, err = strconv.ParseUint(convIDStr, 10, 64)
-		if err != nil || convID == 0 {
-			httpx.WriteError(w, http.StatusBadRequest, "invalid conversation_id")
-			return
-		}
-		if _, err := h.chatSvc.CanPost(r.Context(), p.UserID, convID); err != nil {
-			if errors.Is(err, chat.ErrNotAdmin) || errors.Is(err, chat.ErrForbidden) {
-				httpx.WriteError(w, http.StatusForbidden, err.Error())
-				return
-			}
-			if errors.Is(err, chat.ErrNotFound) {
-				httpx.WriteError(w, http.StatusNotFound, err.Error())
-				return
-			}
-			httpx.WriteError(w, http.StatusInternalServerError, "failed to verify conversation access")
-			return
-		}
+	convID, hasTarget, ok := h.resolveMultipartTarget(w, r, p)
+	if !ok {
+		return
 	}
 
-	if convID > 0 {
-		msgType := "document"
-		if strings.HasPrefix(att.MimeType, "image/") {
-			msgType = "image"
-		} else if strings.HasPrefix(att.MimeType, "audio/") {
-			msgType = "audio"
-		}
+	if hasTarget && convID > 0 {
+		msgType := messageTypeFromMime(att.MimeType)
 		var replyToPtr *uint64
 		if replyStr := strings.TrimSpace(r.FormValue("reply_to_id")); replyStr != "" {
 			if rid, err := strconv.ParseUint(replyStr, 10, 64); err == nil && rid > 0 {
@@ -147,16 +149,12 @@ func (h *Handlers) UploadDocument(w http.ResponseWriter, r *http.Request) {
 			SenderID:       p.UserID,
 			ClientMsgID:    r.FormValue("client_msg_id"),
 			Type:           msgType,
-			Body:           r.FormValue("body"),
+			Body:           firstNonEmpty(r.FormValue("body"), r.FormValue("caption"), r.FormValue("text")),
 			AttachmentID:   &attID,
 			ReplyToID:      replyToPtr,
 		})
 		if err != nil {
-			if errors.Is(err, chat.ErrNotAdmin) || errors.Is(err, chat.ErrForbidden) {
-				httpx.WriteError(w, http.StatusForbidden, err.Error())
-				return
-			}
-			httpx.WriteError(w, http.StatusInternalServerError, "file uploaded but failed to send message")
+			h.writeChatErr(w, err)
 			return
 		}
 		httpx.WriteJSON(w, http.StatusCreated, map[string]any{

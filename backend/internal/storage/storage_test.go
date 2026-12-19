@@ -47,3 +47,18 @@ func TestLocalStoreSaveDeduplicateAndGuards(t *testing.T) {
 		t.Fatalf("unexpected size: %d", info.Size())
 	}
 }
+
+func TestUnifiedSendHelpers(t *testing.T) {
+	if got := messageTypeFromMime("image/png"); got != "image" {
+		t.Fatalf("expected image, got %q", got)
+	}
+	if got := messageTypeFromMime("audio/mp4"); got != "audio" {
+		t.Fatalf("expected audio, got %q", got)
+	}
+	if got := messageTypeFromMime("application/pdf"); got != "document" {
+		t.Fatalf("expected document, got %q", got)
+	}
+	if got := firstNonEmpty("", "   ", "hello", "world"); got != "hello" {
+		t.Fatalf("unexpected firstNonEmpty: %q", got)
+	}
+}

@@ -101,3 +101,8 @@ cd d:\laragon\www\funtime\apps\android
 ```
 - **Play Store App Bundle:** `apps/android/app/build/outputs/bundle/release/app-release.aab`
 - **Signed Release APK:** `apps/android/app/build/outputs/apk/release/app-release.apk`
+
+
+### API Documentation
+- Full REST, WebSocket, Media & Webhook documentation with examples: [API_DOCS.md](./API_DOCS.md)
+- Live Swagger UI: `https://api.offerplant.com/docs` (`/openapi.json`)

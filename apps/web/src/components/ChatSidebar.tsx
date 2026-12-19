@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type TouchEvent } from 'react';
 import {
+  BookOpen,
   ChevronDown,
   CircleDot,
   FileText,
@@ -45,6 +46,7 @@ interface ChatSidebarProps {
   onPinConversation: (convId: number, pinned: boolean) => void;
   onDeleteConversation: (convId: number) => void;
   onOpenDevAPI: () => void;
+  onOpenApiDocs: () => void;
   onOpenProfile: () => void;
   onOpenAdminMembers: () => void;
   onLogout: () => void;
@@ -65,6 +67,7 @@ export function ChatSidebar({
   onPinConversation,
   onDeleteConversation,
   onOpenDevAPI,
+  onOpenApiDocs,
   onOpenProfile,
   onOpenAdminMembers,
   onLogout,
@@ -257,17 +260,30 @@ export function ChatSidebar({
                   {theme === 'dark' ? 'Light mode' : 'Dark mode'}
                 </button>
                 {!isMember && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setHeaderMenuOpen(false);
-                      onOpenDevAPI();
-                    }}
-                    className="w-full px-4 py-2.5 flex items-center gap-3 hover:bg-[#f5f6f6] dark:hover:bg-[#182229] cursor-pointer text-left"
-                  >
-                    <KeyRound className="w-4 h-4 text-[#54656f] dark:text-[#aebac1]" />
-                    Developer API
-                  </button>
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setHeaderMenuOpen(false);
+                        onOpenDevAPI();
+                      }}
+                      className="w-full px-4 py-2.5 flex items-center gap-3 hover:bg-[#f5f6f6] dark:hover:bg-[#182229] cursor-pointer text-left"
+                    >
+                      <KeyRound className="w-4 h-4 text-[#54656f] dark:text-[#aebac1]" />
+                      Developer API Keys
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setHeaderMenuOpen(false);
+                        onOpenApiDocs();
+                      }}
+                      className="w-full px-4 py-2.5 flex items-center gap-3 hover:bg-[#f5f6f6] dark:hover:bg-[#182229] cursor-pointer text-left"
+                    >
+                      <BookOpen className="w-4 h-4 text-[#00a884]" />
+                      API Docs &amp; Examples
+                    </button>
+                  </>
                 )}
                 <div className="my-1 border-t border-slate-200 dark:border-slate-700/70" />
                 <button
